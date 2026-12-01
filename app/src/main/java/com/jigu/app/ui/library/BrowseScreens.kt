@@ -693,7 +693,7 @@ fun FamousLinesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
     val POETRY = setOf(
         "tang_poem", "song_poem", "qianjiashi", "shijing", "chuci", "han_wei", "gushi19",
         "gushiyuan", "yuan_shi", "qing_shi", "ci", "wudai_ci", "qing_ci", "yuan_qu",
-        "jinyuan_ci", "jinsanbai_ci", "tang_ci", "yuefu",
+        "jinyuan_ci", "jinsanbai_ci", "tang_ci", "yuefu", "liechao_shi",
     )
     val WEN = setOf(
         "guwen", "laozi", "zhuangzi", "shishuo", "shiji", "youmengying", "mengxue",

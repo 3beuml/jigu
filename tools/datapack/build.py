@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 8  # +1: follows 关注诗人表（D-043 R2）
-DATA_VERSION = 32  # +1: 批17 全唐诗补编 1,485 首（D-050）+ 批18 先秦汉魏晋南北朝诗 5,436 首（D-051）
+DATA_VERSION = 33  # +1: 批20 列朝诗集 15,476 首（D-056）——补明代诗歌断层
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -1770,6 +1770,18 @@ def it_jingzi11(dataset: Path):
         yield {
             "category": a["category"], "title": a["title"], "author": a.get("author", ""),
             "dynasty": a.get("dynasty", ""), "paragraphs": a["paragraphs"],
+            "section": a.get("section", ""), "chapter": a.get("chapter", ""),
+            "brief": a.get("brief", ""),
+        }
+    # 批20 列朝诗集（D-056）：清·钱谦益《列朝诗集》81 卷，殆知阁诗藏**有标点整理本**
+    # （与批12/13 晚晴簃诗汇/元诗选/乐府诗集同一许可档）。15,476 首 / 148.9 万字 / 1,206 作者。
+    # 补「明代诗歌」断层（此前明仅 56 篇）。category=liechao_shi，dynasty=明。
+    # 注：Werneror/Poetry 的 22.8 万首明诗（MIT 但来源未声明）经用户拍板暂不采用（方案乙）。
+    lc = load_json(REPO / "tools/datapack/corpus/liechao_shi.json")
+    for a in lc["pieces"]:
+        yield {
+            "category": a["category"], "title": a["title"], "author": a.get("author", ""),
+            "dynasty": a.get("dynasty", "明"), "paragraphs": a["paragraphs"],
             "section": a.get("section", ""), "chapter": a.get("chapter", ""),
             "brief": a.get("brief", ""),
         }

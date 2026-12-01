@@ -102,6 +102,8 @@ private val POETRY_BOOK_MODULES = listOf(
     // 乐府诗集（批15，D-042）：郭茂倩百卷十二类，补汉魏六朝乐府（古诗源之外整本总集）
     BookModule("乐府诗集", "yuefu", "郭茂倩百卷 · 十二类", 19),
     BookModule("近三百年词", "jinsanbai_ci", "龙榆生选 · 词学中兴", 20),
+    // 列朝诗集（批20，D-056）：钱谦益编明诗总集，补明代诗歌断层（此前明仅 56 篇）
+    BookModule("列朝诗集", "liechao_shi", "钱谦益编 · 明诗一万五千首", 22),
     // 名篇榜（D-031）：跨书热度榜，非"书"卡——类似名句卡挂书架尾
     BookModule("名篇榜", "popular", "千古名篇 · 热度序", 21),
 )
@@ -865,6 +867,8 @@ private val CATEGORY_LABELS = mapOf(
     "qing_shi" to "晚晴簃诗汇", "tang_ci" to "全唐五代词", "jinsanbai_ci" to "近三百年名家词选",
     // 批15（D-042）
     "yuefu" to "乐府诗集",
+    // 批20（D-056）
+    "liechao_shi" to "列朝诗集",
 )
 internal fun sourceLabelOf(p: PoemsDb.Poem): String = when {
     p.tags.contains("唐诗三百首") -> "唐诗三百首"

@@ -51,8 +51,9 @@ class PoemsDb private constructor(context: Context) {
             "a.id, a.name, a.dynasty, a.brief, a.birth_year, a.death_year, count(p.id) AS cnt"
 
         // 作者域清单（D-043 逻辑修正）：kind 决定作者索引的作品域
+        // 批20（D-056）：新增 liechao_shi（明·列朝诗集）进诗词域
         private val POEM_CATS =
-            "('tang_poem','song_poem','qianjiashi','shijing','chuci','han_wei','gushi19','gushiyuan','yuan_shi','qing_shi','yuefu')"
+            "('tang_poem','song_poem','qianjiashi','shijing','chuci','han_wei','gushi19','gushiyuan','yuan_shi','qing_shi','yuefu','liechao_shi')"
         private val CI_CATS =
             "('ci','wudai_ci','qing_ci','yuan_qu','jinyuan_ci','jinsanbai_ci','tang_ci')"
         private val WEN_CATS =
@@ -61,7 +62,7 @@ class PoemsDb private constructor(context: Context) {
                 "'huainanzi','lvshi','guanzi','yanzi','shangjunshu')"
         private val POETRY_ALL_CATS =
             "('tang_poem','song_poem','ci','qing_ci','wudai_ci','qianjiashi','shijing','chuci','han_wei'," +
-                "'gushi19','gushiyuan','yuan_qu','yuan_shi','qing_shi','tang_ci','jinyuan_ci','jinsanbai_ci','yuefu')"
+                "'gushi19','gushiyuan','yuan_qu','yuan_shi','qing_shi','tang_ci','jinyuan_ci','jinsanbai_ci','yuefu','liechao_shi')"
 
         /** 朝代时序（D-043）：作者索引排序用——先秦→汉→魏晋→南北朝→隋→唐→五代→宋→金元→元→明→清 */
         private val ERA_RANK_SQL = """CASE a.dynasty
