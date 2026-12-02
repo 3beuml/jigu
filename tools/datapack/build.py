@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 8  # +1: follows 关注诗人表（D-043 R2）
-DATA_VERSION = 33  # +1: 批20 列朝诗集 15,476 首（D-056）——补明代诗歌断层
+DATA_VERSION = 34  # +1: 批21 三本古文整本——淮南子 21 篇/国语 20 篇/晏子春秋 215 章（D-057）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -1785,6 +1785,20 @@ def it_jingzi11(dataset: Path):
             "section": a.get("section", ""), "chapter": a.get("chapter", ""),
             "brief": a.get("brief", ""),
         }
+    # 批21 三本古文整本（D-057）：补「有卡无内容」的严重残缺书。
+    # 三本底本均为殆知阁**有标点整理本**，体例规整，可确定性切分：
+    #   淮南子（21 卷 21 篇 / 15.9 万字）—— 原仅 21 段选段
+    #   国语（20 篇 / 8.8 万字）—— 原仅 20 段选段
+    #   晏子春秋（215 章 / 5.3 万字）—— 原仅 7 段选段
+    for fname in ("huainanzi_full", "guoyu_full", "yanzi_full"):
+        book = load_json(REPO / f"tools/datapack/corpus/{fname}.json")
+        for a in book["pieces"]:
+            yield {
+                "category": a["category"], "title": a["title"], "author": a.get("author", ""),
+                "dynasty": a.get("dynasty", ""), "paragraphs": a["paragraphs"],
+                "section": a.get("section", ""), "chapter": a.get("chapter", ""),
+                "brief": a.get("brief", ""),
+            }
 
 FULL_EXTRA_SOURCES = [
     ("全唐诗", lambda ds, d: it_tang_song(ds, "poet.tang", "tang_poem", "唐", tang_descs(ds))),
