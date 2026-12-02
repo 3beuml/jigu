@@ -871,7 +871,7 @@ class PoemsDb private constructor(context: Context) {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
         return rdb().rawQuery(
-            "$AUTHOR_COLUMNS FROM authors a LEFT JOIN poems p ON p.author_id = a.id " +
+            "SELECT $AUTHOR_COLUMNS FROM authors a LEFT JOIN poems p ON p.author_id = a.id " +
                 "WHERE a.name LIKE ? GROUP BY a.id HAVING cnt > 0 " +
                 "ORDER BY (a.name = ?) DESC, (a.name LIKE ? || '%') DESC, cnt DESC, a.name LIMIT ?",
             arrayOf("%$q%", q, q, limit.toString()),
@@ -910,19 +910,23 @@ class PoemsDb private constructor(context: Context) {
         if (q.isEmpty()) return emptyList()
         // 抓四倍候选：去重（D-015）+ 名气重排后结果不偏少
         val fetch = limit * 4
-        val raw = if (q.length >= 3) {
-            runCatching {
-                queryPoems(
-                    "SELECT $CORE_COLUMNS, $IMAGERY_SUB AS imagery, $FAMOUS_SUB AS famous_line " +
-                        "FROM poems_fts JOIN poems p ON p.id = poems_fts.rowid " +
-                        "LEFT JOIN authors a ON a.id = p.author_id " +
-                        "WHERE poems_fts MATCH ? LIMIT ?",
-                    arrayOf("\"$q\"", fetch.toString()),
-                )
-            }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }.ifEmpty { searchByLike(q, fetch) }
+        // D-058：FTS5(unicode61) 索引 title + author_name。
+        // 取消 q.length >= 3 门槛——unicode61 支持 2 字中文词（「柳永」「高启」），
+        // 这正是旧 trigram 的致命限制（trigram 需 3 字，2 字人名永 0 命中）。
+        val raw = runCatching {
+            queryPoems(
+                "SELECT $CORE_COLUMNS, $IMAGERY_SUB AS imagery, $FAMOUS_SUB AS famous_line " +
+                    "FROM poems_fts JOIN poems p ON p.id = poems_fts.rowid " +
+                    "LEFT JOIN authors a ON a.id = p.author_id " +
+                    "WHERE poems_fts MATCH ? LIMIT ?",
+                arrayOf(ftsQuery(q), fetch.toString()),
+            )
+        }.getOrDefault(emptyList())
+            // 正文片段命中（FTS 不索引正文，靠 famous_lines 名句表 + LIKE 兜底）
+            .let { base ->
+                if (base.size >= limit) base
+                else base + searchByLike(q, fetch, exclude = base.mapTo(HashSet()) { it.id })
+            }
         // 匹配度×名气混合排序（D-043 R1）：题名/词牌/作者/名句命中升权，popularity 归一封顶
         return dedupeSearchResults(raw)
             .sortedWith(
@@ -931,6 +935,9 @@ class PoemsDb private constructor(context: Context) {
             )
             .take(limit)
     }
+
+    /** FTS5 查询串：加引号做短语匹配；转义内部双引号防语法错。 */
+    private fun ftsQuery(q: String): String = "\"" + q.replace("\"", "\"\"") + "\""
 
     /** 搜索得分（匹配度 × 名气）：题名 10000 / 词牌 6000 / 作者 8000 / 名句 3000，
      *  popularity（3~5,000,000）归一为 0..40 的名气加分。 */
@@ -979,10 +986,15 @@ class PoemsDb private constructor(context: Context) {
         return out
     }
 
-    private fun searchByLike(q: String, limit: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.paragraphs LIKE ? OR p.title LIKE ? LIMIT ?",
-        arrayOf("%$q%", "%$q%", limit.toString()),
-    )
+    /** 正文/题名/作者 LIKE 兜底（D-058 起也搜作者名）：
+     *  FTS 只索引 title+author，正文片段靠这里；排除已由 FTS 命中的 id 防重复。 */
+    private fun searchByLike(q: String, limit: Int, exclude: Set<Int> = emptySet()): List<Poem> {
+        val rows = queryPoems(
+            "$POEM_SELECT WHERE p.paragraphs LIKE ? OR p.title LIKE ? OR a.name LIKE ? LIMIT ?",
+            arrayOf("%$q%", "%$q%", "%$q%", limit.toString()),
+        )
+        return if (exclude.isEmpty()) rows else rows.filterNot { it.id in exclude }
+    }
 
     /** 相关诗词（P1-10 语义重排）：候选池 = 同作者 ∪ 共享意象 ∪ 同体裁，加权合分：
      *  同作者 +3、共享意象 每项 +2、同体裁 +1（有名言再 +1）。分数降序取前 N。

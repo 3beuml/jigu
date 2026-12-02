@@ -90,8 +90,14 @@ CREATE TABLE famous_lines(
   UNIQUE(poem_id)
 );
 
+-- 全文检索（D-058）：fts5 unicode61，索引 title + author_name。
+-- 为什么不索引正文：trigram 索引正文会让 42 万条库膨胀 +476MB（实测），
+-- unicode61 索引正文也 +228MB，均不可接受；且中文 trigram 需 3 字以上才能匹配，
+-- 「柳永」「高启」这类 2 字人名永远搜不到（实测 0 命中）。
+-- 正文片段搜索由 famous_lines（名句表 400 条）+ App 侧 LIKE 兜底承担。
+-- author_name 冗余进索引（不从 authors 表 JOIN），保证 FTS 单表可查。
 CREATE VIRTUAL TABLE poems_fts USING fts5(
-  paragraphs, title, content='poems', content_rowid='id', tokenize='trigram'
+  title, author_name, tokenize='unicode61'
 );
 
 -- 日推引擎的节气/节日映射（阶段 2 填充）
@@ -538,9 +544,13 @@ class Db:
 
     def finish(self, label: str, fts: bool = True):
         if fts:
+            # D-058：index title + author_name（作者名冗余进索引，便于 2 字人名检索）
             self.conn.execute(
-                "INSERT INTO poems_fts(rowid, paragraphs, title) SELECT id, paragraphs, title FROM poems"
+                "INSERT INTO poems_fts(rowid, title, author_name) "
+                "SELECT p.id, p.title, IFNULL(a.name,'') "
+                "FROM poems p LEFT JOIN authors a ON a.id = p.author_id"
             )
+            self.conn.execute("INSERT INTO poems_fts(poems_fts) VALUES('optimize')")
         for k, v in {
             "schema_version": SCHEMA_VERSION,
             "data_version": DATA_VERSION,
@@ -1910,8 +1920,10 @@ def main():
 
     print("== 精选库（本地质检用，不进 assets）==")
     build(core_out, args.dataset, "core", full=False)
-    print("== 全量库（App 随包，无 FTS）==")
-    build(full_out, args.dataset, "full", full=True, fts=False)
+    # D-058：全量库也建 FTS（unicode61 只索引 title+author，实测 +35MB 可接受）
+    # —— 此前 fts=False 导致 App 内 FTS 永远 0 命中、只走 LIKE 全表扫描（250ms+）。
+    print("== 全量库（App 随包，含 FTS）==")
+    build(full_out, args.dataset, "full", full=True, fts=True)
 
     # 全量库压缩后作为 App 唯一随包数据（App 首启解压到内部存储）
     import zipfile
