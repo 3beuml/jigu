@@ -27,9 +27,10 @@ class PoemsDb private constructor(context: Context) {
         /** 精选池（日推普通日子）：先秦经典整类 + 三百首 tag + 千家诗 + 名句/名段命中。
          *  清词/幽梦影/五代词/古文由此经名句种子精选进池（D-019 池配平：清 34%→2.4%），
          *  不再整类全收；guwen 不在分类白名单——古文只有收录了名段（famous_lines）才进日推，
-         *  避免"整篇长文上今日页"（D-011）。 */
-        private const val CURATED_WHERE =
-            "category IN ('shijing','chuci','lunyu','sishu','han_wei','qianjiashi','gushi19') " +
+         *  避免"整篇长文上今日页"（D-011）。
+         *  D-060：分类清单集中到 Categories.CURATED_CATS（改分类只改一处）。 */
+        private val CURATED_WHERE =
+            "category IN ${Categories.sqlInParen(Categories.CURATED_CATS)} " +
                 "OR tags LIKE '%\"唐诗三百首\"%' " +
                 "OR tags LIKE '%\"宋词三百首\"%' " +
                 "OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id)"
@@ -50,19 +51,11 @@ class PoemsDb private constructor(context: Context) {
         private const val AUTHOR_COLUMNS =
             "a.id, a.name, a.dynasty, a.brief, a.birth_year, a.death_year, count(p.id) AS cnt"
 
-        // 作者域清单（D-043 逻辑修正）：kind 决定作者索引的作品域
-        // 批20（D-056）：新增 liechao_shi（明·列朝诗集）进诗词域
-        private val POEM_CATS =
-            "('tang_poem','song_poem','qianjiashi','shijing','chuci','han_wei','gushi19','gushiyuan','yuan_shi','qing_shi','yuefu','liechao_shi')"
-        private val CI_CATS =
-            "('ci','wudai_ci','qing_ci','yuan_qu','jinyuan_ci','jinsanbai_ci','tang_ci')"
-        private val WEN_CATS =
-            "('guwen','laozi','zhuangzi','shishuo','shiji','lunyu','sishu','mengxue','youmengying'," +
-                "'zuozhuan','guoyu','zhanguoce','mozi','xunzi','hanfeizi','liezi','sunzi'," +
-                "'huainanzi','lvshi','guanzi','yanzi','shangjunshu')"
-        private val POETRY_ALL_CATS =
-            "('tang_poem','song_poem','ci','qing_ci','wudai_ci','qianjiashi','shijing','chuci','han_wei'," +
-                "'gushi19','gushiyuan','yuan_qu','yuan_shi','qing_shi','tang_ci','jinyuan_ci','jinsanbai_ci','yuefu','liechao_shi')"
+        // 作者域清单（D-043 逻辑修正 / D-060 集中到 Categories）：kind 决定作者索引的作品域
+        private val POEM_CATS = Categories.POEM_CATS_SQL
+        private val CI_CATS = Categories.CI_CATS_SQL
+        private val WEN_CATS = Categories.WEN_CATS_SQL
+        private val POETRY_ALL_CATS = Categories.POETRY_ALL_SQL
 
         /** 朝代时序（D-043）：作者索引排序用——先秦→汉→魏晋→南北朝→隋→唐→五代→宋→金元→元→明→清 */
         private val ERA_RANK_SQL = """CASE a.dynasty

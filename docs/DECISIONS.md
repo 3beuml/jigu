@@ -1081,3 +1081,59 @@
 - **遗留**：白文三本（管子/吕氏春秋/韩非子 合计 52 万字，需断句）、世说新语（无底本）、
   庄子外杂篇、四书孟子选段。
 - **报告**：`docs/data/BATCH21-classics-full.md`。
+
+## D-058 搜索修复：FTS5 unicode61 + 修 searchAuthors 闪退（2026-12-02）
+
+- **用户反馈**：「一搜索就闪退」+ 要求「先做方案 A（全量 FTS），搜索很关键，库大点没关系」。
+- **三个叠加问题**（实测定位）：
+  1. **全量库 fts=False** —— `poems_fts` 表有 42 万行占位但**零索引内容**，
+     App 内 FTS 永远返回 0，全走 LIKE 全表扫描（实测「衣带渐宽」251ms）。
+  2. **trigram tokenizer 需 3 字符才匹配** —— 中文 2 字人名（柳永/高启/王维）永远 0 命中；
+     索引正文还会让库膨胀 **+476MB**（实测），不可接受。
+  3. **searchAuthors SQL 缺 SELECT 关键字** → 一搜就闪退（`near "a": syntax error`）。
+     与 followedAuthors（D-056 前修）**同一 bug 模式**，都是 D-043 写的。
+- **方案（实测选型）**：
+  | 方案 | 体积 | 2字人名 | 正文片段 |
+  |---|---|---|---|
+  | trigram 全量 | +476MB ❌ | ❌ | ✅ |
+  | unicode61 全量 | +228MB ⚠️ | ✅ | ✅ |
+  | **unicode61 只 title+author** | **+35MB ✅** | **✅** | → LIKE/名句表 |
+  - 选第三种：`fts5(title, author_name, tokenize='unicode61')`，author_name 冗余进索引
+    （不从 authors JOIN，保证单表可查）。
+  - 取消 `q.length >= 3` 门槛（unicode61 支持 2 字）。
+  - `searchByLike` 补 `a.name LIKE ?`（搜作者）+ `exclude` 参数（防与 FTS 结果重复）。
+  - 正文片段搜索由 `famous_lines`（400 条名句）+ LIKE 兜底承担。
+- **实测效果**：柳永/高启/刘基/王维/蝶恋花/雨霖铃/逍遥游/塞翁失马 **全部 0-2ms 正确命中**
+  （修复前：搜柳永返回张翥的词、搜逍遥游 0 命中）。APK 132→144MB。
+- **防复发**：`tools/check_dao_sql.py` 静态检查所有 rawQuery 必须以 SELECT/WITH 开头
+  （39 处全过），防同类缺 SELECT bug。
+- **版本**：DATA 34 / SCHEMA 8；v0.0.1 包内。
+
+## D-059 书架配置外置：46 张书卡 moved to JSON（2026-12-03）
+
+- **动机（用户诉求）**：「后期代码更好维护」，加一本新书不该改 Kotlin 源码。
+- **病灶**：`LibraryScreen.kt` 硬编码 47 处 `BookModule(...)`，加书要改源码重编译。
+- **方案**：书卡外置为 `app/src/main/assets/shelves.json`（**注意不是 assets/data/**，
+  该目录 gitignore 掉了构建产物），新增 `ui/library/ShelfConfig.kt` 负责读 JSON + 缓存。
+  `BookModule` 保留为 UI 层视图模型，由 `bookModules(context, section)` 从 ShelfConfig 构造。
+- **⚠️ 踩坑记档**：最初放在 `assets/data/shelves.json`，该路径在 `.gitignore` 里
+  （因为 `app/src/main/assets/data/` 整体是管线构建产物 jigu.zip 的存放处），
+  **文件不会入库**——别人 clone 后书架会空。已移到 `assets/shelves.json`（与 data/ 平级），
+  并验证 APK 内确实打包了该文件。
+- **正确性验证**：与 git HEAD 的硬编码清单逐项比对——**46 张卡、路由、顺序完全一致**。
+- **收益**：加/改书卡只改 JSON；`_comment` 字段写清了各字段语义。
+
+## D-060 分类常量集中管理（2026-12-03）
+
+- **病灶**：分类名散落 3 个文件共 30 处（PoemsDb 13 / LibraryScreen 12 / BrowseScreens 5），
+  加分类要全局搜改（D-056 加 liechao_shi 时改了 4 处）。
+- **方案**：新增 `data/Categories.kt` 作为分类名单一事实源：
+  - 40 个 `const val`（诗词/词曲/古文三域）
+  - 域清单 `POEM_CATS` / `CI_CATS` / `WEN_CATS` / `POETRY_ALL` / `CURATED_CATS` / `PROSE_CATS`
+  - SQL 片段生成器 `sqlIn()` / `sqlInParen()`（DAO 拼 IN (...) 用）
+- **接入**：`PoemsDb` 的 `POEM_CATS/CI_CATS/WEN_CATS/POETRY_ALL_CATS/CURATED_WHERE`
+  改为从 Categories 生成；`PoemLayout.PROSE_CATEGORIES` 改为直接引用 `Categories.PROSE_CATS`。
+- **正确性验证**：五个集合与 git HEAD 的硬编码字符串**逐一比对全部一致**
+  （POEM 12 / CI 7 / WEN 22 / POETRY_ALL 19 / CURATED 7），且 POETRY_ALL == POEM ∪ CI 成立。
+- **约束**：本文件的分类名必须与 `build.py` 产出的 category 值一致；
+  新增数据分类时两处同步（shelves.json 的 route 也指向同一批名字）。

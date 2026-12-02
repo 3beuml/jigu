@@ -67,81 +67,34 @@ enum class LibrarySection { POETRY, PROSE }
 /** 书架（选本层）：真正的"书"。
  *  诗词栏按「内容时代」排序（D-028 用户定案：内容优先，非成书年代）；
  *  古文栏按四部分类法呈现（经/史/子/集，D-030），part 仅古文卡有值。
- *  era 仅用于排序展示，不进库。 */
+ *  era 仅用于排序展示，不进库。
+ *
+ *  D-059：书卡定义已外置到 assets/data/shelves.json（ShelfConfig），
+ *  本类仅作为 UI 层的运行时视图模型。加书改 JSON 即可，不再改本文件。 */
 private data class BookModule(
     val title: String, val route: String, val brief: String, val era: Int,
     val popular: Boolean = false, // 全藏卡：列表按热度名家优先（D-026）
     val part: String? = null,     // 四部归属（仅古文卡，D-030）：经/史/子/集
 )
 
+/** 从 ShelfConfig 构造 UI 层书卡列表（D-059 外置后唯一来源） */
+private fun bookModules(context: android.content.Context, section: LibrarySection): List<BookModule> {
+    val shelves = if (section == LibrarySection.POETRY) {
+        ShelfConfig.poetry(context)
+    } else {
+        ShelfConfig.prose(context)
+    }
+    return shelves.map {
+        BookModule(
+            title = it.title, route = it.route, brief = it.brief, era = it.order,
+            popular = it.popular, part = it.part,
+        )
+    }
+}
+
 /** 诗词书架 15 卡（D-030 拆栏）：内容时代序 */
-private val POETRY_BOOK_MODULES = listOf(
-    BookModule("诗经", "shijing", "风雅颂 · 先秦歌谣", 0),
-    BookModule("楚辞", "chuci", "骚体 · 浪漫之源", 1),
-    // 古诗源（批9/D-029）：沈德潜汉魏六朝诗选，补先秦与唐诗间的断层
-    BookModule("古诗源", "gushiyuan", "汉魏六朝诗选 · 名篇", 2),
-    BookModule("古诗十九首", "gushi19", "五言之祖 · 东汉无名氏", 3),
-    BookModule("曹操诗集", "han_wei", "建安风骨", 4),
-    BookModule("唐诗三百首", "tag:唐诗三百首", "家塾课本 · 熟读成诵", 5),
-    BookModule("全唐诗", "tang_poem", "五万八千首 · 名家优先", 6, popular = true),
-    BookModule("水墨唐诗", "tag:水墨唐诗", "诗画一题 · 唐人选迹", 7),
-    BookModule("千家诗", "qianjiashi", "分体选本 · 唐宋名篇", 8),
-    BookModule("五代词", "wudai_ci", "花间南唐 · 阳春一集", 9),
-    BookModule("宋词三百首", "tag:宋词三百首", "朱祖谋编选 · 两宋词家名篇", 10),
-    BookModule("全宋词", "ci", "两宋词章 · 二万一千首", 11, popular = true),
-    // 金元词/元诗（批12，D-035）：殆知阁整理本，补金元断层
-    BookModule("金元词", "jinyuan_ci", "中州乐府 · 遗山以下", 12),
-    BookModule("全宋诗", "song_poem", "二十五万首 · 名家优先", 13, popular = true),
-    BookModule("元诗", "yuan_shi", "虞杨范揭 · 一代之盛", 14),
-    // 元曲卡：批1（D-021）声记加入但从未落卡，1.09 万首剧曲散曲一度无书架入口（D-028 补回）
-    BookModule("元曲", "yuan_qu", "杂剧散曲 · 万余首", 15),
-    BookModule("纳兰词", "qing_ci", "清词第一", 16),
-    // 清诗/唐五代词/近三百年词（批13，D-037）：殆知阁整理本，补明清近代断层
-    BookModule("清诗", "qing_shi", "晚晴簃诗汇 · 五千八百家", 17),
-    BookModule("唐五代词", "tang_ci", "敦煌曲子 · 花间尊前", 18),
-    // 乐府诗集（批15，D-042）：郭茂倩百卷十二类，补汉魏六朝乐府（古诗源之外整本总集）
-    BookModule("乐府诗集", "yuefu", "郭茂倩百卷 · 十二类", 19),
-    BookModule("近三百年词", "jinsanbai_ci", "龙榆生选 · 词学中兴", 20),
-    // 列朝诗集（批20，D-056）：钱谦益编明诗总集，补明代诗歌断层（此前明仅 56 篇）
-    BookModule("列朝诗集", "liechao_shi", "钱谦益编 · 明诗一万五千首", 22),
-    // 名篇榜（D-031）：跨书热度榜，非"书"卡——类似名句卡挂书架尾
-    BookModule("名篇榜", "popular", "千古名篇 · 热度序", 21),
-)
-
-/** 古文书架 10 卡（D-032 重排）：四库法序——
- *  经（论语/四书·四书类，蒙学·小学附经）、史（史记；经史名段=观止内藏经史选段出处聚合）、
- *  子（诸子：老子/庄子；批11 后补墨儒法兵杂）、说部（子部小说家·杂家：世说/幽梦影——
- *  与诸子分块，免"世说塞子部"之混淆）、集（古文观止·总集） */
-private val PROSE_BOOK_MODULES = listOf(
-    BookModule("论语", "lunyu", "语录即文章", 0, part = "经"),
-    // 卡名四书：sishu 类实收 大学/中庸/孟子 16 篇（原"孟子"卡混收大学中庸，D-028 改名对齐；论语另卡）
-    BookModule("四书", "sishu", "大学 · 中庸 · 孟子七篇", 1, part = "经"),
-    BookModule("蒙学", "mengxue", "声律启蒙 · 幼学琼林等九种", 2, part = "经"),
-    BookModule("史记", "shiji", "纪传之祖 · 名段 + 百三十卷", 3, part = "史"),
-    BookModule("经史名段", "guwen_sources", "左传战国策国语 · 观止本选段", 4, part = "史"),
-    BookModule("老子", "laozi", "道德五千言 · 全 81 章", 5, part = "子"),
-    BookModule("庄子", "zhuangzi", "内篇七全 · 外篇名篇", 6, part = "子"),
-    BookModule("世说新语", "shishuo", "魏晋风度 · 名则选", 7, part = "说部"),
-    BookModule("幽梦影", "youmengying", "清言小品 · 带评点", 8, part = "说部"),
-    BookModule("古文观止", "guwen", "散文正宗 · 十二卷", 9, part = "集"),
-    // —— 批11（D-033）经史子扩容：殆知阁白文底本重构，选段制 ——
-    BookModule("左传", "zuozhuan", "编年之祖 · 名段选（四库归经）", 10, part = "史"),
-    BookModule("国语", "guoyu", "国别体之祖 · 名段选", 11, part = "史"),
-    BookModule("战国策", "zhanguoce", "纵横家言 · 名篇选", 12, part = "史"),
-    BookModule("墨子", "mozi", "兼爱非攻 · 选", 13, part = "子"),
-    BookModule("荀子", "xunzi", "劝学 · 名篇选", 14, part = "子"),
-    BookModule("韩非子", "hanfeizi", "刑名法术 · 名篇选", 15, part = "子"),
-    BookModule("列子", "liezi", "冲虚至德 · 八篇全本", 16, part = "子"),
-    BookModule("孙子", "sunzi", "兵学圣典 · 十三篇", 17, part = "子"),
-    BookModule("淮南子", "huainanzi", "杂家鸿篇 · 名篇选", 18, part = "子"),
-    BookModule("吕氏春秋", "lvshi", "一字千金 · 名篇选", 19, part = "子"),
-    BookModule("管子", "guanzi", "牧民之政 · 名篇选", 20, part = "子"),
-    BookModule("晏子春秋", "yanzi", "谏诤故事 · 名篇选", 21, part = "子"),
-    BookModule("商君书", "shangjunshu", "变法之书 · 名篇选", 22, part = "子"),
-)
-
-/** 全部书卡（ModuleScreen 标题/全藏标记查表用）；名句卡已迁「我的」（D-030） */
-private val BOOK_MODULES = POETRY_BOOK_MODULES + PROSE_BOOK_MODULES
+// D-059：书卡定义已外置到 assets/data/shelves.json（ShelfConfig），
+// 本文件不再硬编码清单。加/改书卡改 JSON 即可。
 
 /** 书库分栏（D-030）：搜索 + 各栏专属维度——二级门全部拉平上首屏（D-026）。
  *  诗词栏：书架 / 题材 / 体裁 / 作者 / 朝代；古文栏：书架 / 文体 / 体裁 / 作者 / 朝代 */
@@ -417,7 +370,10 @@ private fun ShelfGrid(section: LibrarySection, onOpenModule: (String) -> Unit) {
             else -> counts[book.route] ?: 0
         }
     }
-    val base = if (section == LibrarySection.POETRY) POETRY_BOOK_MODULES else PROSE_BOOK_MODULES
+    // D-059：书卡来自 assets/data/shelves.json；remember 避免每次重组重建列表对象
+    val base = androidx.compose.runtime.remember(context, section) {
+        bookModules(context, section)
+    }
     val pinnedSet = pinned.toSet()
     val books = base.sortedWith(
         compareByDescending<BookModule> { if (it.route in pinnedSet) 1 else 0 }
@@ -884,8 +840,12 @@ fun ModuleScreen(key: String, onBack: () -> Unit, onOpen: (Int) -> Unit) {
     val tagMode = key.startsWith("tag:")
     val category = if (tagMode) "tang_poem" else key
     val tag = if (tagMode) key.removePrefix("tag:") else null
-    val label = if (tagMode) tag ?: key else BOOK_MODULES.firstOrNull { it.route == key }?.title ?: key
-    val popular = BOOK_MODULES.firstOrNull { it.route == key }?.popular == true
+    val label = if (tagMode) {
+        tag ?: key
+    } else {
+        ShelfConfig.byRoute(context, key)?.title ?: key
+    }
+    val popular = ShelfConfig.byRoute(context, key)?.popular == true
 
     var poems by remember(key) { mutableStateOf<List<PoemsDb.Poem>>(emptyList()) }
     var hasMore by remember(key) { mutableStateOf(true) }

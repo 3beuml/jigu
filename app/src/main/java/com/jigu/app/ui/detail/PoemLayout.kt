@@ -34,13 +34,9 @@ import com.jigu.app.ui.theme.Wenkai
  * 标题与署名由调用方居中。
  */
 
-internal val PROSE_CATEGORIES = setOf(
-    "guwen", "laozi", "zhuangzi", "shishuo", "shiji", "lunyu", "sishu", "mengxue", "youmengying",
-    // 批11（D-033）经史子扩容：左传/国语/战国策 + 诸子九流
-    "zuozhuan", "guoyu", "zhanguoce",
-    "mozi", "xunzi", "hanfeizi", "liezi", "sunzi",
-    "huainanzi", "lvshi", "guanzi", "yanzi", "shangjunshu",
-)
+/** 散文类目（D-046 R8 / D-060 集中）：走「段落目录 + 续读」的分类。
+ *  与 Categories.PROSE_CATS 同源——改分类只改 Categories.kt。 */
+internal val PROSE_CATEGORIES: Set<String> = com.jigu.app.data.Categories.PROSE_CATS
 
 private val TERM = setOf('，', '。', '！', '？', '；', '：', '、', ',', '.', ';', ':',
     '"', '\u201d', '\u2019', '）', '》', '」', '』', '）', '］', '】')
