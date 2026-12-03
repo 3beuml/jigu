@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 9  # +1: annotations 赏析层表（D-066：出处标注 + 公版评点）
-DATA_VERSION = 37  # +1: 批25 诗话六本 2,027 条（D-067）
+DATA_VERSION = 38  # +1: 批26 唐诗纪事整本 848 条/50.3 万字（D-069）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -1837,6 +1837,17 @@ def it_jingzi11(dataset: Path):
             "section": a.get("section", ""), "chapter": a.get("chapter", ""),
             "brief": a.get("brief", ""),
         }
+    # 批26 唐诗纪事整本（D-069）：宋·计有功，81 卷 / 848 条 / 50.3 万字，PD-old。
+    # 作为**诗话类读物**入库，不做「按诗关联」——实测 2,397 条中仅 4 条可确定为本诗本事
+    # （见 docs/research/TANGSHI-JISHI-EVAL.md）。
+    tss = load_json(REPO / "tools/datapack/corpus/tangshi_jishi_full.json")
+    for a in tss["pieces"]:
+        yield {
+            "category": a["category"], "title": a["title"], "author": a.get("author", "计有功"),
+            "dynasty": a.get("dynasty", "宋"), "paragraphs": a["paragraphs"],
+            "section": a.get("section", ""), "chapter": a.get("chapter", ""),
+            "brief": a.get("brief", ""),
+        }
     # 批12 诗词补全（D-035）：阳春集→wudai_ci、全金元词→jinyuan_ci、
     # 全唐诗补编→tang_poem、元诗选→yuan_shi（殆知阁有标点整理本，shici12.py 切分）
     # 批13 诗词补全（D-037）：晚晴簃诗汇→qing_shi（清诗全本 2.29 万首）、
@@ -2066,6 +2077,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
