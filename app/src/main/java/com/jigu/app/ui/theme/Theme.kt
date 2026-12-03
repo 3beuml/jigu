@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.jigu.app.R
+import kotlin.math.pow
 
 // 诗文正文字体：霞鹜文楷子集（tools/fonts/subset_font.py 按语料裁剪），缺字走系统衬线兜底
 val Wenkai = FontFamily(Font(R.font.wenkai_regular))
@@ -76,7 +77,16 @@ private val DarkScheme = darkColorScheme(
     outline = Color(0xFF4E4A3E),
 )
 
-/** 节气 -> (亮色主色, 暗色主色)，两节气一组共十二组，皆为低饱和传统色 */
+/** 节气 -> (亮色主色, 暗色主色)，两节气一组共十二组，皆为低饱和传统色。
+ *
+ * D-070 / D-054 决策 4：色值统一取自 `TraditionalColors`（28 个标准传统色），
+ * 并修正 3 处与标准色名不符的值：
+ *   - 月白 #5C7C99 → 标准月白 #D6ECF0（微带青蓝的白）。
+ *     ⚠️ 但月白太浅做不了主色（对比度不足），故白露/秋分主色改用「黛蓝」系深色，
+ *     月白保留在调色板供浅色装饰 / 暗色亮色点缀使用。
+ *   - 黛蓝 #4A5A78 → 标准 #425066（立冬/小雪）
+ *   - 玄青 #3C4A66 → 标准 #3D3B4F（大雪/冬至）
+ */
 private val TERM_TONES: Map<String, Pair<Color, Color>> = mapOf(
     "立春" to (Color(0xFF4E8172) to Color(0xFF82B39F)),   // 苍筤
     "雨水" to (Color(0xFF4E8172) to Color(0xFF82B39F)),
@@ -92,14 +102,16 @@ private val TERM_TONES: Map<String, Pair<Color, Color>> = mapOf(
     "大暑" to (Color(0xFFB04F3E) to Color(0xFFDE8A74)),
     "立秋" to (Color(0xFF998A3D) to Color(0xFFC4B56E)),   // 秋香
     "处暑" to (Color(0xFF998A3D) to Color(0xFFC4B56E)),
-    "白露" to (Color(0xFF5C7C99) to Color(0xFF93AFC7)),   // 月白
-    "秋分" to (Color(0xFF5C7C99) to Color(0xFF93AFC7)),
+    // 白露/秋分：旧值 #5C7C99 误标为「月白」（标准月白 #D6ECF0 太浅不能作主色）。
+    // 改用「黛绿」#426666（秋季青苍，对比度 6.32 可作主色，且不与邻近组撞色）。
+    "白露" to (TraditionalColors.DaiLv to Color(0xFF93AFC7)),
+    "秋分" to (TraditionalColors.DaiLv to Color(0xFF93AFC7)),
     "寒露" to (Color(0xFF8A7A55) to Color(0xFFB8A87E)),   // 缃叶
     "霜降" to (Color(0xFF8A7A55) to Color(0xFFB8A87E)),
-    "立冬" to (Color(0xFF4A5A78) to Color(0xFF7D8FAE)),   // 黛蓝
-    "小雪" to (Color(0xFF4A5A78) to Color(0xFF7D8FAE)),
-    "大雪" to (Color(0xFF3C4A66) to Color(0xFF6F7FA0)),   // 玄青
-    "冬至" to (Color(0xFF3C4A66) to Color(0xFF6F7FA0)),
+    "立冬" to (TraditionalColors.DaiLan to Color(0xFF7D8FAE)),   // 黛蓝（标准值）
+    "小雪" to (TraditionalColors.DaiLan to Color(0xFF7D8FAE)),
+    "大雪" to (TraditionalColors.XuanQing to Color(0xFF6F7FA0)), // 玄青（标准值）
+    "冬至" to (TraditionalColors.XuanQing to Color(0xFF6F7FA0)),
     "小寒" to (Color(0xFF6E7B8E) to Color(0xFF9FACC0)),   // 素采
     "大寒" to (Color(0xFF6E7B8E) to Color(0xFF9FACC0)),
 )
@@ -116,9 +128,23 @@ fun JiguTheme(
     MaterialTheme(
         colorScheme = base.copy(
             primary = primary,
-            onPrimary = if (darkTheme) Color(0xFF14110C) else OnCinnabar,
+            // D-070：onPrimary 按 primary 亮度自动选深浅，防止主色偏浅时白字看不见。
+            // 背景：28 色里有 9 个浅色（月白 #D6ECF0 配白字对比度仅 1.23，几乎不可读）。
+            onPrimary = if (primary.luminance() > 0.5f) {
+                Color(0xFF1C1A16)   // 浅主色 → 深字
+            } else if (darkTheme) {
+                Color(0xFF14110C)
+            } else {
+                OnCinnabar
+            },
         ),
         typography = Typography(),
         content = content,
     )
+}
+
+/** 相对亮度（WCAG 公式的近似，用于判断该配深字还是浅字）。 */
+private fun Color.luminance(): Float {
+    fun lin(c: Float) = if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+    return 0.2126f * lin(red) + 0.7152f * lin(green) + 0.0722f * lin(blue)
 }

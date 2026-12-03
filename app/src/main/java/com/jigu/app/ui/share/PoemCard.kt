@@ -33,9 +33,12 @@ object PoemCard {
         val paper = Paint().apply { color = PaperInk.PAPER }
         canvas.drawRect(0f, 0f, W.toFloat(), H.toFloat(), paper)
 
-        // 界格双线
+        // 界格双线：按朝代取传统色（D-070）。
+        // 此前固定 #C6BEAC（灰褐），无信息含量；改用朝代色后，一眼能看出「这是唐诗卡」。
+        // 取色偏淡（与原灰褐同明度区间），保证不抢正文。
+        val frameColor = dynastyAccent(poem.dynasty.ifBlank { poem.era })
         val frame = Paint().apply {
-            color = 0xFFC6BEAC.toInt()
+            color = frameColor
             style = Paint.Style.STROKE
             strokeWidth = 3f
         }
@@ -152,6 +155,45 @@ object PoemCard {
             s = s.dropLast(1)
         }
         return "$s…"
+    }
+
+    /**
+     * 朝代 → 界格线色（D-070 传统色落地）。
+     *
+     * **为什么按朝代取色**：卡片此前界格线是固定灰褐，无任何信息。改用朝代色后，
+     * 一眼能看出朝代气质（楚辞浪漫→绛紫、唐诗盛丽→绯红、宋词清雅→黛蓝…），
+     * 且全部取自 `TraditionalColors` 28 个有出处的标准传统色。
+     *
+     * 取淡值（alpha 混合到宣纸底）保证不抢正文——文字永远是主角。
+     */
+    private fun dynastyAccent(dynasty: String): Int {
+        val base = when {
+            dynasty.contains("先秦") || dynasty.contains("春秋") || dynasty.contains("战国") ->
+                0xFF8A7A55.toInt()   // 缃叶：古朴
+            dynasty.contains("楚") -> 0xFF8C4356.toInt()      // 绛紫：楚辞浪漫
+            dynasty.contains("汉") || dynasty.contains("魏") || dynasty.contains("晋")
+                || dynasty.contains("南北朝") -> 0xFF789262.toInt()  // 竹青：汉魏风骨
+            dynasty.contains("隋") -> 0xFF8A7A55.toInt()
+            dynasty.contains("唐") -> 0xFFA94A4F.toInt()      // 绯红淡调：盛唐
+            dynasty.contains("五代") -> 0xFF9D2933.toInt()    // 胭脂：花间
+            dynasty.contains("宋") -> 0xFF425066.toInt()      // 黛蓝：清雅
+            dynasty.contains("金") || dynasty.contains("元") -> 0xFF6E7B8E.toInt()
+            dynasty.contains("明") -> 0xFF426666.toInt()      // 黛绿
+            dynasty.contains("清") -> 0xFF8A7A55.toInt()
+            else -> 0xFFC6BEAC.toInt()                        // 兜底：原灰褐
+        }
+        // 混入宣纸色降低浓度（60% 原色 + 40% 纸色），保证界格线不喧宾夺主
+        return blend(base, PaperInk.PAPER, 0.6f)
+    }
+
+    /** 两色按比例混合（ratio 为 base 的权重）。 */
+    private fun blend(base: Int, over: Int, ratio: Float): Int {
+        fun ch(shift: Int): Int {
+            val b = (base shr shift) and 0xFF
+            val o = (over shr shift) and 0xFF
+            return (b * ratio + o * (1 - ratio)).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
     fun share(context: Context, file: File) {
