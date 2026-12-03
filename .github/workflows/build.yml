@@ -43,6 +43,16 @@ jobs:
           python tools/datapack/build_calendar.py
           python tools/fonts/subset_font.py --font "$RUNNER_TEMP/wenkai.ttf"
 
+      # ⚠️ 关键：gradle-wrapper.properties 里的 distributionUrl 指向**华为云镜像**
+      # （为国内网络优化，本地构建快）。但 GitHub Actions 跑在海外，
+      # 访问华为云镜像不稳定 → 「Verification of Gradle distribution failed」。
+      # 故 CI 里覆盖回官方源（runner 在海外，访问 services.gradle.org 反而稳定）。
+      - name: 修正 Gradle 发行源（海外 runner 用官方源）
+        run: |
+          sed -i 's#https\\://mirrors.huaweicloud.com/gradle/#https\\://services.gradle.org/distributions/#' \
+            gradle/wrapper/gradle-wrapper.properties
+          grep distributionUrl gradle/wrapper/gradle-wrapper.properties
+
       - name: Gradle assembleDebug
         run: ./gradlew --no-daemon assembleDebug
 
