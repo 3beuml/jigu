@@ -825,6 +825,8 @@ private val CATEGORY_LABELS = mapOf(
     "yuefu" to "乐府诗集",
     // 批20（D-056）
     "liechao_shi" to "列朝诗集",
+    // 批25（D-067）
+    "shihua" to "诗话词话",
 )
 internal fun sourceLabelOf(p: PoemsDb.Poem): String = when {
     p.tags.contains("唐诗三百首") -> "唐诗三百首"

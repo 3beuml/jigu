@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 9  # +1: annotations 赏析层表（D-066：出处标注 + 公版评点）
-DATA_VERSION = 36  # +1: 批23 管子76篇/吕氏春秋160篇/韩非子55篇全本（替换旧选段，D-063）
+DATA_VERSION = 37  # +1: 批25 诗话六本 2,027 条（D-067）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -1826,6 +1826,17 @@ def it_jingzi11(dataset: Path):
                 "dynasty": a.get("dynasty", ""), "paragraphs": a["paragraphs"],
                 "section": a.get("section", ""), "chapter": a.get("chapter", ""),
             }
+    # 批25 诗话六本（D-067）：殆知阁诗藏有标点本，作为**独立书目**入库
+    # （诗话是围绕诗的评论著作，不是「一诗一评点」结构）。
+    # 人间词话 64 + 删稿 49 + 诗品 61 + 沧浪诗话 99 + 随园诗话 1730 + 二十四诗品 24 = 2,027 条 / 40 万字。
+    sh = load_json(REPO / "tools/datapack/corpus/shihua_full.json")
+    for a in sh["pieces"]:
+        yield {
+            "category": a["category"], "title": a["title"], "author": a.get("author", ""),
+            "dynasty": a.get("dynasty", ""), "paragraphs": a["paragraphs"],
+            "section": a.get("section", ""), "chapter": a.get("chapter", ""),
+            "brief": a.get("brief", ""),
+        }
     # 批12 诗词补全（D-035）：阳春集→wudai_ci、全金元词→jinyuan_ci、
     # 全唐诗补编→tang_poem、元诗选→yuan_shi（殆知阁有标点整理本，shici12.py 切分）
     # 批13 诗词补全（D-037）：晚晴簃诗汇→qing_shi（清诗全本 2.29 万首）、
@@ -2055,6 +2066,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 

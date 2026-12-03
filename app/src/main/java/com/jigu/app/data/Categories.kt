@@ -59,6 +59,10 @@ object Categories {
     const val SHISHUO = "shishuo"
     const val YOUMENGYING = "youmengying"
 
+    /** 诗话 / 词话（D-067 批25）：围绕诗的评论著作，作为独立书目收录。
+     *  归**古文域**（不是诗作本身）——它们是「论诗之文」。 */
+    const val SHIHUA = "shihua"
+
     // ---------- 域清单（作者索引/搜索/日推共用，D-043 逻辑修正）----------
 
     /** 诗词域（诗文类，不含词曲）——作者索引「诗词栏」口径 */
@@ -76,7 +80,7 @@ object Categories {
     val WEN_CATS: Set<String> = setOf(
         GUWEN, LAOZI, ZHUANGZI, SHISHUO, SHIJI, LUNYU, SISHU, MENGXUE, YOUMENGYING,
         ZUOZHUAN, GUOYU, ZHANGUOCE, MOZI, XUNZI, HANFEIZI, LIEZI, SUNZI,
-        HUAI_NANZI, LVSHI, GUANZI, YANZI, SHANGJUNSHU,
+        HUAI_NANZI, LVSHI, GUANZI, YANZI, SHANGJUNSHU, SHIHUA,
     )
 
     /** 全诗词域（诗文 + 词曲）——搜索「诗词栏」范围、eraCounts 口径 */
