@@ -91,6 +91,23 @@ class PoemsDb private constructor(context: Context) {
     @Volatile
     private var database: SQLiteDatabase? = null
 
+    // ---------- DAO（D-064 拆分）：门面持有，对外 API 不变 ----------
+    // 每个 DAO 通过 lambda 取库，保留 awaitData() 语义（大库解压在后台线程）。
+    private val poemDao by lazy {
+        com.jigu.app.data.dao.PoemDao({ wdb() }, { awaitData() })
+    }
+    private val catalogDao by lazy {
+        com.jigu.app.data.dao.CatalogDao({ wdb() }, { awaitData() })
+    }
+    private val curatedDao by lazy {
+        com.jigu.app.data.dao.CuratedDao({ wdb() }, { awaitData() }) { id -> poemDao.poemById(id) }
+    }
+    private val authorDao by lazy {
+        com.jigu.app.data.dao.AuthorDao({ wdb() }, { awaitData() })
+    }
+    private val followDao by lazy { com.jigu.app.data.dao.FollowDao { wdb() } }
+    private val favoriteDao by lazy { com.jigu.app.data.dao.FavoriteDao { wdb() } }
+
     init {
         Thread {
             try {
@@ -410,799 +427,166 @@ class PoemsDb private constructor(context: Context) {
         "SELECT $CORE_COLUMNS, $IMAGERY_SUB AS imagery, $FAMOUS_SUB AS famous_line FROM poems p " +
             "LEFT JOIN authors a ON a.id = p.author_id "
 
-    // ---------- 元数据与计数 ----------
+    // ---------- 元数据与计数（D-064 已拆至 dao/CatalogDao.kt，此处仅门面委托）----------
 
-    fun count(): Int {
-        awaitData()
-        return rdb().rawQuery("SELECT count(*) FROM poems", null).use { c ->
-            c.moveToFirst(); c.getInt(0)
-        }
-    }
+    fun count(): Int = catalogDao.count()
 
-    fun meta(key: String): String? {
-        awaitData()
-        return rdb().rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key)).use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
-    }
+    fun meta(key: String): String? = catalogDao.meta(key)
 
-    fun categoryCounts(): Map<String, Int> {
-        awaitData()
-        cachedCounts?.let { return it }
-        val out = rdb().rawQuery(
-            "SELECT category, count(*) FROM poems GROUP BY category", null,
-        ).use { c ->
-            val m = mutableMapOf<String, Int>()
-            while (c.moveToNext()) m[c.getString(0)] = c.getInt(1)
-            m
-        }
-        cachedCounts = out
-        return out
-    }
+    fun categoryCounts(): Map<String, Int> = catalogDao.categoryCounts()
 
-    @Volatile
-    private var cachedCounts: Map<String, Int>? = null
+    fun eraCounts(poetry: Boolean): Map<String, Int> = catalogDao.eraCounts(poetry)
 
-    /** 朝代计数（D-030 分栏）：poetry=true 统计诗词曲类，false 统计古文类——两栏时间轴互不干扰 */
-    fun eraCounts(poetry: Boolean): Map<String, Int> {
-        awaitData()
-        (if (poetry) cachedEraPoetry else cachedEraProse)?.let { return it }
-        val poetryCats = POETRY_ALL_CATS  // D-044：与作者索引同一份诗词域清单
-        val where = if (poetry) "p.category IN $poetryCats" else "p.category NOT IN $poetryCats"
-        val out = rdb().rawQuery(
-            "SELECT a.dynasty, count(*) FROM poems p " +
-                "JOIN authors a ON a.id = p.author_id WHERE $where GROUP BY a.dynasty", null,
-        ).use { c ->
-            val m = mutableMapOf<String, Int>()
-            while (c.moveToNext()) m[c.getString(0)] = c.getInt(1)
-            m
-        }
-        if (poetry) cachedEraPoetry = out else cachedEraProse = out
-        return out
-    }
+    fun typeCounts(): Map<String, Int> = catalogDao.typeCounts()
 
-    @Volatile
-    private var cachedEraPoetry: Map<String, Int>? = null
+    fun themeCounts(): Map<String, Int> = catalogDao.themeCounts()
 
-    @Volatile
-    private var cachedEraProse: Map<String, Int>? = null
+    fun themeGroups(): Map<String, Map<String, Int>> = catalogDao.themeGroups()
 
-    fun typeCounts(): Map<String, Int> {
-        awaitData()
-        cachedTypes?.let { return it }
-        val out = rdb().rawQuery(
-            "SELECT type, count(*) FROM poems WHERE type != '' GROUP BY type ORDER BY 2 DESC", null,
-        ).use { c ->
-            val m = mutableMapOf<String, Int>()
-            while (c.moveToNext()) m[c.getString(0)] = c.getInt(1)
-            m
-        }
-        cachedTypes = out
-        return out
-    }
+    fun chapterCounts(): Map<String, Map<String, Int>> = catalogDao.chapterCounts()
 
-    @Volatile
-    private var cachedTypes: Map<String, Int>? = null
+    fun tagCount(tag: String): Int = catalogDao.tagCount(tag)
 
-    fun themeCounts(): Map<String, Int> {
-        awaitData()
-        cachedThemes?.let { return it }
-        val out = rdb().rawQuery(
-            "SELECT t.name, count(*) FROM poem_theme pt " +
-                "JOIN themes t ON t.id = pt.theme_id GROUP BY t.name ORDER BY 2 DESC", null,
-        ).use { c ->
-            val m = mutableMapOf<String, Int>()
-            while (c.moveToNext()) m[c.getString(0)] = c.getInt(1)
-            m
-        }
-        cachedThemes = out
-        return out
-    }
+    fun famousCount(): Int = catalogDao.famousCount()
 
-    /** 题材两级：四门（写景/抒怀/咏物/世情）→ 细类计数（schema v6 的 themes.grp） */
-    fun themeGroups(): Map<String, Map<String, Int>> {
-        awaitData()
-        cachedThemeGroups?.let { return it }
-        val out = rdb().rawQuery(
-            "SELECT t.grp, t.name, count(*) FROM poem_theme pt " +
-                "JOIN themes t ON t.id = pt.theme_id GROUP BY t.grp, t.name ORDER BY 3 DESC", null,
-        ).use { c ->
-            val m = mutableMapOf<String, MutableMap<String, Int>>()
-            while (c.moveToNext()) {
-                val grp = c.getString(0)
-                val name = c.getString(1)
-                val cnt = c.getInt(2)
-                if (grp.isBlank()) continue
-                m.getOrPut(grp) { mutableMapOf() }[name] = cnt
-            }
-            m
-        }
-        cachedThemeGroups = out
-        return out
-    }
-
-    @Volatile
-    private var cachedThemeGroups: Map<String, Map<String, Int>>? = null
-
-    /** 文体→文：书卷章目（体裁维"文·书卷"块）。白名单 = chapter 有值的六书；
-     *  老子/幽梦影/蒙学章号在题内（chapter 全空），体裁维以书级 chip 直入（见 TypeFlatContent）。 */
-    fun chapterCounts(): Map<String, Map<String, Int>> {
-        awaitData()
-        cachedChapters?.let { return it }
-        val out = rdb().rawQuery(
-            "SELECT category, chapter, count(*) FROM poems " +
-                "WHERE category IN ('guwen','lunyu','sishu','zhuangzi','shiji','shishuo') AND chapter != '' " +
-                "GROUP BY category, chapter", null,
-        ).use { c ->
-            val m = linkedMapOf<String, MutableMap<String, Int>>()
-            val order = mapOf(
-                "guwen" to 0, "lunyu" to 1, "sishu" to 2,
-                "zhuangzi" to 3, "shiji" to 4, "shishuo" to 5,
-            )
-            while (c.moveToNext()) {
-                val cat = c.getString(0)
-                val ch = c.getString(1)
-                m.getOrPut(cat) { linkedMapOf() }[ch] = c.getInt(2)
-            }
-            m.entries.sortedBy { order[it.key] ?: 9 }
-                .associate { (cat, vol) ->
-                    cat to vol.entries
-                        .sortedWith(compareBy({ it.key.toVolumeKey().first }, { it.key.toVolumeKey().second }))
-                        .associate { (ch, n) -> ch to n }
-                }
-        }
-        cachedChapters = out
-        return out
-    }
-
-    @Volatile
-    private var cachedChapters: Map<String, Map<String, Int>>? = null
-
-    /** "卷十二·明文" -> (0,12)；"为政篇" 等 -> (1,0)：先书类序，再卷序自然递增 */
-    private fun String.toVolumeKey(): Pair<Int, Int> {
-        val map = mapOf(
-            "一" to 1, "二" to 2, "三" to 3, "四" to 4, "五" to 5,
-            "六" to 6, "七" to 7, "八" to 8, "九" to 9, "十" to 10,
-            "十一" to 11, "十二" to 12,
-        )
-        val match = Regex("卷([一二三四五六七八九十]+)").find(this)
-        return if (match != null) 0 to (map[match.groupValues[1]] ?: 99) else 1 to 0
-    }
-
-    @Volatile
-    private var cachedThemes: Map<String, Int>? = null
-
-    fun tagCount(tag: String): Int {
-        awaitData()
-        return rdb().rawQuery(
-            "SELECT count(*) FROM poems WHERE tags LIKE ?", arrayOf("%\"$tag\"%"),
-        ).use { c -> c.moveToFirst(); c.getInt(0) }
-    }
-
-    /** 名句数（书架"名句"卡计数）：今日页同源，= famous_lines 行数 */
-    fun famousCount(): Int {
-        awaitData()
-        return rdb().rawQuery("SELECT count(*) FROM famous_lines", null).use { c ->
-            c.moveToFirst(); c.getInt(0)
-        }
-    }
-
-    /** 名句分页流（种子序即名气序，1 章 = 300 条天然按诗分组；批1 书库"名句"卡） */
     fun famousLines(limit: Int, offset: Int): List<FamousLine> =
-        rdb().rawQuery(
-            "SELECT f.poem_id, f.line, p.title, IFNULL(a.dynasty,''), IFNULL(a.name,''), p.category " +
-                "FROM famous_lines f JOIN poems p ON p.id = f.poem_id " +
-                "LEFT JOIN authors a ON a.id = p.author_id ORDER BY f.id LIMIT ? OFFSET ?",
-            arrayOf(limit.toString(), offset.toString()),
-        ).use { c ->
-            val out = mutableListOf<FamousLine>()
-            while (c.moveToNext()) out += FamousLine(
-                poemId = c.getInt(0),
-                line = c.getString(1) ?: "",
-                title = c.getString(2) ?: "",
-                dynasty = c.getString(3) ?: "",
-                author = c.getString(4) ?: "",
-                category = c.getString(5) ?: "",
-            )
-            out
-        }
+        catalogDao.famousLines(limit, offset)
 
-    // ---------- 精选池（日推普通日）：固定序时代打散（D-018，P1-8） ----------
+    // ---------- 精选池（D-064 已拆至 dao/CuratedDao.kt，此处仅门面委托）----------
 
-    @Volatile
-    private var cachedCuratedOrder: List<Int>? = null
+    fun curatedCount(): Int = curatedDao.curatedCount()
 
-    /**
-     * 精选池日推顺序：固定种子整体洗牌 + 同时代连片修复。
-     * 旧实现 LIMIT/OFFSET 无 ORDER BY，轮转指针按 rowid 爬数据源连片
-     * （「清」477 首一片，连续十天/换一首十次全是清）。洗牌序确定可复现，
-     * 进程内与跨重开一致；PoemOfDay 与「换一首」的 (day+顺位) 指针语义不变。
-     */
-    private fun curatedOrder(): List<Int> {
-        awaitData()
-        cachedCuratedOrder?.let { return it }
-        val seq = mutableListOf<Pair<Int, String>>()
-        rdb().rawQuery("SELECT id, IFNULL(era,'') FROM poems p WHERE $CURATED_WHERE", null).use { c ->
-            while (c.moveToNext()) seq.add(c.getInt(0) to c.getString(1))
-        }
-        seq.shuffle(java.util.Random(0x4A1C55L))
-        breakEraRuns(seq)
-        val order = seq.map { it.first }
-        cachedCuratedOrder = order
-        return order
-    }
+    fun curatedAtOffset(offset: Int): Poem? = curatedDao.curatedAtOffset(offset)
 
-    fun curatedCount(): Int = curatedOrder().size
+    fun curatedThemeOrder(themes: List<String>): List<Int> =
+        curatedDao.curatedThemeOrder(themes)
 
-    fun curatedAtOffset(offset: Int): Poem? {
-        val order = curatedOrder()
-        if (order.isEmpty()) return null
-        return poemById(order[Math.floorMod(offset, order.size)])
-    }
+    fun curatedThemeCount(themes: List<String>): Int = curatedDao.curatedThemeCount(themes)
 
-    /** 偏好题材池（D-030「今日诗偏好」）：精选池序内筛出命中题材的作品——
-     *  保留洗牌/连片修复后的顺位，(day+顺位) 指针语义与全池一致；themes 空即全池。 */
-    fun curatedThemeOrder(themes: List<String>): List<Int> {
-        if (themes.isEmpty()) return curatedOrder()
-        awaitData()
-        val hit = mutableSetOf<Int>()
-        val marks = themes.joinToString(",") { "?" }
-        rdb().rawQuery(
-            "SELECT pt.poem_id FROM poem_theme pt JOIN themes t ON t.id = pt.theme_id " +
-                "WHERE t.name IN ($marks)", themes.toTypedArray(),
-        ).use { c ->
-            while (c.moveToNext()) hit.add(c.getInt(0))
-        }
-        return curatedOrder().filter { it in hit }
-    }
+    fun curatedByFollowed(authorIds: Set<Int>): List<Poem> =
+        curatedDao.curatedByFollowed(authorIds)
 
-    fun curatedThemeCount(themes: List<String>): Int = curatedThemeOrder(themes).size
+    fun curatedThemeAtOffset(offset: Int, themes: List<String>): Poem? =
+        curatedDao.curatedThemeAtOffset(offset, themes)
 
-    /** 关注诗人精选池（D-043 R3 轻加权）：关注作者 ∩ 精选条件，名气序取头部。 */
-    fun curatedByFollowed(authorIds: Set<Int>): List<Poem> {
-        if (authorIds.isEmpty()) return emptyList()
-        awaitData()
-        val marks = authorIds.joinToString(",") { "?" }
-        return queryPoems(
-            "$POEM_SELECT WHERE p.author_id IN ($marks) AND ($CURATED_WHERE) " +
-                "ORDER BY p.popularity DESC LIMIT 200",
-            authorIds.map { it.toString() }.toTypedArray(),
-        )
-    }
+    // ---------- 作品查询（D-064 已拆至 dao/PoemDao.kt，此处仅门面委托）----------
 
-    fun curatedThemeAtOffset(offset: Int, themes: List<String>): Poem? {
-        val order = curatedThemeOrder(themes)
-        if (order.isEmpty()) return null
-        return poemById(order[Math.floorMod(offset, order.size)])
-    }
+    fun poemById(id: Int): Poem? = poemDao.poemById(id)
 
-    // ---------- 作品查询 ----------
+    fun poemAtOffset(offset: Int): Poem? = poemDao.poemAtOffset(offset)
 
-    fun poemById(id: Int): Poem? = queryPoem(
-        "$POEM_SELECT WHERE p.id = ?", arrayOf(id.toString()),
-    )
+    fun calendarPoemIds(kind: String, key: String): List<Int> = poemDao.calendarPoemIds(kind, key)
 
-    fun poemAtOffset(offset: Int): Poem? = queryPoem(
-        "${POEM_SELECT}LIMIT 1 OFFSET ?", arrayOf(offset.toString()),
-    )
+    fun listByCategory(category: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByCategory(category, limit, offset)
 
-    fun calendarPoemIds(kind: String, key: String): List<Int> =
-        rdb().rawQuery(
-            "SELECT poem_id FROM calendar_map WHERE kind = ? AND key = ? ORDER BY id",
-            arrayOf(kind, key),
-        ).use { c ->
-            val out = mutableListOf<Int>()
-            while (c.moveToNext()) out += c.getInt(0)
-            out
-        }
+    fun listByCategoryPopular(category: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByCategoryPopular(category, limit, offset)
 
-    fun listByCategory(category: String, limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.category = ? ORDER BY p.id LIMIT ? OFFSET ?",
-        arrayOf(category, limit.toString(), offset.toString()),
-    )
+    fun listByPopularity(limit: Int, offset: Int): List<Poem> =
+        poemDao.listByPopularity(limit, offset)
 
-    /** 全藏类按热度名家优先（批7 书架"全唐诗/全宋诗/全宋词"卡；D-010"列表名家优先"落地） */
-    fun listByCategoryPopular(category: String, limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.category = ? ORDER BY p.popularity DESC, p.id LIMIT ? OFFSET ?",
-        arrayOf(category, limit.toString(), offset.toString()),
-    )
+    fun popularCount(): Int = poemDao.popularCount()
 
-    /** 名篇榜（D-031）：全库按搜索热度序（rank/ 四引擎之和回填；残卷/摘句题负热度沉底、
-     *  短题热度弃用归 0——只取正热度，即"可信热度"排序）。 */
-    fun listByPopularity(limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.popularity > 0 ORDER BY p.popularity DESC, p.id LIMIT ? OFFSET ?",
-        arrayOf(limit.toString(), offset.toString()),
-    )
+    fun guwenSourceCounts(): List<Pair<String, Int>> = poemDao.guwenSourceCounts()
 
-    fun popularCount(): Int {
-        awaitData()
-        return rdb().rawQuery("SELECT COUNT(*) FROM poems WHERE popularity > 0", null).use { c ->
-            if (c.moveToFirst()) c.getInt(0) else 0
-        }
-    }
+    fun listByGuwenSection(source: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByGuwenSection(source, limit, offset)
 
-    /** 古文观止出处书聚合（D-032"经史名段"）：观止 222 篇内藏 左传 34/战国策 14/史记 14/
-     *  国语 11/礼记·檀弓 6/公羊 3/谷梁 2——按出处浮出水面；无出处者归"历代文集"。
-     *  返回 [(出处书, 篇数)]，传世顺序优先（左传→战国策→…），其余按篇数序。 */
-    fun guwenSourceCounts(): List<Pair<String, Int>> {
-        awaitData()
-        val raw = rdb().rawQuery(
-            "SELECT IFNULL(NULLIF(section,''),'历代文集') AS src, count(*) FROM poems " +
-                "WHERE category='guwen' GROUP BY src", null,
-        ).use { c ->
-            val m = mutableMapOf<String, Int>()
-            while (c.moveToNext()) m[c.getString(0)] = c.getInt(1)
-            m
-        }
-        val order = listOf("左传", "战国策", "史记", "国语", "礼记·檀弓", "公羊传", "谷梁传")
-        return (order.mapNotNull { it to (raw[it] ?: 0) }.filter { it.second > 0 } +
-            raw.entries.filter { it.key !in order }
-                .sortedByDescending { it.value }.map { it.key to it.value })
-    }
+    fun genreCounts(): Map<String, Int> = poemDao.genreCounts()
 
-    /** 某出处书的观止篇目（D-032）：source="历代文集" 映射 section=''，按库序（原书卷次） */
-    fun listByGuwenSection(source: String, limit: Int, offset: Int): List<Poem> {
-        val sec = if (source == "历代文集") "" else source
-        return queryPoems(
-            "$POEM_SELECT WHERE p.category='guwen' AND IFNULL(p.section,'') = ? ORDER BY p.id LIMIT ? OFFSET ?",
-            arrayOf(sec, limit.toString(), offset.toString()),
-        )
-    }
+    fun themesFor(poemId: Int): List<String> = poemDao.themesFor(poemId)
 
-    /** 文体 13 类计数（批7 题材维"古文文体"块；范围=13 类已标注的散文类） */
-    fun genreCounts(): Map<String, Int> {
-        awaitData()
-        val out = rdb().rawQuery(
-            "SELECT genre, COUNT(*) FROM poems WHERE genre != '' " +
-                "AND category IN ('guwen','laozi','zhuangzi','shiji') GROUP BY genre", null,
-        ).use { c ->
-            val m = mutableMapOf<String, Int>()
-            while (c.moveToNext()) m[c.getString(0)] = c.getInt(1)
-            m
-        }
-        return out
-    }
+    fun listByGenre(genre: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByGenre(genre, limit, offset)
 
-    private val GENRE_CATS = "('guwen','laozi','zhuangzi','shiji')"
+    fun listByTag(tag: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByTag(tag, limit, offset)
 
-    /** 某诗的题材标签（批8 配画按题材匹配用） */
-    fun themesFor(poemId: Int): List<String> = rdb().rawQuery(
-        "SELECT t.name FROM poem_theme pt JOIN themes t ON t.id = pt.theme_id " +
-            "WHERE pt.poem_id = ? ORDER BY t.id",
-        arrayOf(poemId.toString()),
-    ).use { c ->
-        val out = mutableListOf<String>()
-        while (c.moveToNext()) out += c.getString(0)
-        out
-    }
+    fun listByType(type: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByType(type, limit, offset)
 
-    fun listByGenre(genre: String, limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.genre = ? AND p.category IN $GENRE_CATS ORDER BY p.id LIMIT ? OFFSET ?",
-        arrayOf(genre, limit.toString(), offset.toString()),
-    )
+    fun listByTheme(theme: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByTheme(theme, limit, offset)
 
-    fun listByTag(tag: String, limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.tags LIKE ? ORDER BY p.id LIMIT ? OFFSET ?",
-        arrayOf("%\"$tag\"%", limit.toString(), offset.toString()),
-    )
-
-    /** 体裁列表（全藏层大池）：名家优先（D-010/D-028），长尾自然沉底；书卷/书架卡列表保持编者 id 序 */
-    fun listByType(type: String, limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.type = ? ORDER BY p.popularity DESC, p.id LIMIT ? OFFSET ?",
-        arrayOf(type, limit.toString(), offset.toString()),
-    )
-
-    /** 题材列表：名家优先（D-010/D-028，与全藏卡 listByCategoryPopular 同口径） */
-    fun listByTheme(theme: String, limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT JOIN poem_theme pt ON pt.poem_id = p.id " +
-            "JOIN themes t ON t.id = pt.theme_id WHERE t.name = ? " +
-            "ORDER BY p.popularity DESC, p.id LIMIT ? OFFSET ?",
-        arrayOf(theme, limit.toString(), offset.toString()),
-    )
-
-    /** 词牌/曲牌索引（批3）：同一体裁下按调名分组计数，篇数降序。
-     *  词的数据源自带 rhythmic；曲的曲牌由 title 解析回填（build.py it_yuanqu/批 2）。
-     *  纳兰题形"牌名·题"亦在批 2 拆出。 */
     fun rhythmicCounts(type: String, limit: Int, offset: Int): List<Pair<String, Int>> =
-        rdb().rawQuery(
-            "SELECT rhythmic, COUNT(*) FROM poems WHERE type = ? AND rhythmic != '' " +
-                "GROUP BY rhythmic ORDER BY 2 DESC, rhythmic LIMIT ? OFFSET ?",
-            arrayOf(type, limit.toString(), offset.toString()),
-        ).use { c ->
-            val out = mutableListOf<Pair<String, Int>>()
-            while (c.moveToNext()) out += c.getString(0) to c.getInt(1)
-            out
-        }
+        poemDao.rhythmicCounts(type, limit, offset)
 
-    /** 调名过滤（P1-12 词牌页筛选框）：1477 调长尾靠滚动难找，页内检索直达 */
     fun rhythmicCountsSearch(type: String, q: String, limit: Int = 100): List<Pair<String, Int>> =
-        rdb().rawQuery(
-            "SELECT rhythmic, COUNT(*) FROM poems WHERE type = ? AND rhythmic != '' AND rhythmic LIKE ? " +
-                "GROUP BY rhythmic ORDER BY 2 DESC, rhythmic LIMIT ?",
-            arrayOf(type, "%$q%", limit.toString()),
-        ).use { c ->
-            val out = mutableListOf<Pair<String, Int>>()
-            while (c.moveToNext()) out += c.getString(0) to c.getInt(1)
-            out
-        }
+        poemDao.rhythmicCountsSearch(type, q, limit)
 
-    /** 同调列表：名家优先（D-010/D-028） */
-    fun listByRhythmic(type: String, rhythmic: String, limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.type = ? AND p.rhythmic = ? ORDER BY p.popularity DESC, p.id LIMIT ? OFFSET ?",
-        arrayOf(type, rhythmic, limit.toString(), offset.toString()),
-    )
+    fun listByRhythmic(type: String, rhythmic: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByRhythmic(type, rhythmic, limit, offset)
 
-    /** 词/曲调名数（体裁维"词牌/曲牌"chip 计数单位=调，非篇——篇数在索引页内看） */
-    fun rhythmicTypeCounts(): Map<String, Int> {
-        awaitData()
-        return rdb().rawQuery(
-            "SELECT type, count(DISTINCT rhythmic) FROM poems " +
-                "WHERE type IN ('词','曲') AND rhythmic != '' GROUP BY type", null,
-        ).use { c ->
-            val m = mutableMapOf<String, Int>()
-            while (c.moveToNext()) m[c.getString(0)] = c.getInt(1)
-            m
-        }
-    }
+    fun rhythmicTypeCounts(): Map<String, Int> = poemDao.rhythmicTypeCounts()
 
-    fun listByChapter(chapter: String, limit: Int, offset: Int): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.chapter = ? ORDER BY p.id LIMIT ? OFFSET ?",
-        arrayOf(chapter, limit.toString(), offset.toString()),
-    )
+    fun listByChapter(chapter: String, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByChapter(chapter, limit, offset)
 
-    fun listByGenres(categories: List<String>, limit: Int, offset: Int): List<Poem> {
-        val marks = categories.joinToString(",") { "?" }
-        return queryPoems(
-            "$POEM_SELECT WHERE p.category IN ($marks) ORDER BY p.id LIMIT ? OFFSET ?",
-            (categories + listOf(limit.toString(), offset.toString())).toTypedArray(),
-        )
-    }
+    fun listByGenres(categories: List<String>, limit: Int, offset: Int): List<Poem> =
+        poemDao.listByGenres(categories, limit, offset)
 
-    /** 搜索作者命中（D-043 R1）：搜"柳永"出作者卡，修"搜得到词搜不到人"。
-     *  精确名 > 前缀 > 包含，再按作品量序；只出有作品的作者。 */
-    fun searchAuthors(query: String, limit: Int = 3): List<Author> {
-        val q = query.trim()
-        if (q.isEmpty()) return emptyList()
-        return rdb().rawQuery(
-            "SELECT $AUTHOR_COLUMNS FROM authors a LEFT JOIN poems p ON p.author_id = a.id " +
-                "WHERE a.name LIKE ? GROUP BY a.id HAVING cnt > 0 " +
-                "ORDER BY (a.name = ?) DESC, (a.name LIKE ? || '%') DESC, cnt DESC, a.name LIMIT ?",
-            arrayOf("%$q%", q, q, limit.toString()),
-        ).use { c ->
-            val out = mutableListOf<Author>()
-            while (c.moveToNext()) out += c.toAuthor()
-            out
-        }
-    }
+    fun searchAuthors(query: String, limit: Int = 3): List<Author> =
+        poemDao.searchAuthors(query, limit)
 
-    /** 名句命中（D-043 R1）：搜名句行 → 原诗（UI 直达详情并高亮该句）。 */
-    fun searchFamousLines(query: String, limit: Int = 8): List<FamousLine> {
-        val q = query.trim()
-        if (q.isEmpty()) return emptyList()
-        return rdb().rawQuery(
-            "SELECT f.poem_id, f.line, p.title, IFNULL(a.dynasty,''), IFNULL(a.name,'佚名') " +
-                "FROM famous_lines f JOIN poems p ON p.id = f.poem_id " +
-                "LEFT JOIN authors a ON a.id = p.author_id " +
-                "WHERE f.line LIKE ? " +
-                "ORDER BY (f.line LIKE ? || '%') DESC, f.source = 'manual' DESC, length(f.line) LIMIT ?",
-            arrayOf("%$q%", q, limit.toString()),
-        ).use { c ->
-            val out = mutableListOf<FamousLine>()
-            while (c.moveToNext()) {
-                out += FamousLine(
-                    poemId = c.getInt(0), line = c.getString(1), title = c.getString(2) ?: "",
-                    dynasty = c.getString(3) ?: "", author = c.getString(4) ?: "",
-                )
-            }
-            out
-        }
-    }
+    fun searchFamousLines(query: String, limit: Int = 8): List<FamousLine> =
+        poemDao.searchFamousLines(query, limit)
 
-    fun search(query: String, limit: Int = 30): List<Poem> {
-        val q = query.trim()
-        if (q.isEmpty()) return emptyList()
-        // 抓四倍候选：去重（D-015）+ 名气重排后结果不偏少
-        val fetch = limit * 4
-        // D-058：FTS5(unicode61) 索引 title + author_name。
-        // 取消 q.length >= 3 门槛——unicode61 支持 2 字中文词（「柳永」「高启」），
-        // 这正是旧 trigram 的致命限制（trigram 需 3 字，2 字人名永 0 命中）。
-        val raw = runCatching {
-            queryPoems(
-                "SELECT $CORE_COLUMNS, $IMAGERY_SUB AS imagery, $FAMOUS_SUB AS famous_line " +
-                    "FROM poems_fts JOIN poems p ON p.id = poems_fts.rowid " +
-                    "LEFT JOIN authors a ON a.id = p.author_id " +
-                    "WHERE poems_fts MATCH ? LIMIT ?",
-                arrayOf(ftsQuery(q), fetch.toString()),
-            )
-        }.getOrDefault(emptyList())
-            // 正文片段命中（FTS 不索引正文，靠 famous_lines 名句表 + LIKE 兜底）
-            .let { base ->
-                if (base.size >= limit) base
-                else base + searchByLike(q, fetch, exclude = base.mapTo(HashSet()) { it.id })
-            }
-        // 匹配度×名气混合排序（D-043 R1）：题名/词牌/作者/名句命中升权，popularity 归一封顶
-        return dedupeSearchResults(raw)
-            .sortedWith(
-                compareByDescending<Poem> { searchScore(it, q) }
-                    .thenComparator { a, b -> compareSearchRank(a, b) },
-            )
-            .take(limit)
-    }
+    fun search(query: String, limit: Int = 30): List<Poem> = poemDao.search(query, limit)
 
-    /** FTS5 查询串：加引号做短语匹配；转义内部双引号防语法错。 */
-    private fun ftsQuery(q: String): String = "\"" + q.replace("\"", "\"\"") + "\""
+    fun related(poem: Poem, limit: Int = 6): List<Poem> = poemDao.related(poem, limit)
 
-    /** 搜索得分（匹配度 × 名气）：题名 10000 / 词牌 6000 / 作者 8000 / 名句 3000，
-     *  popularity（3~5,000,000）归一为 0..40 的名气加分。 */
-    private fun searchScore(p: Poem, q: String): Long {
-        var s = 0L
-        if (p.title.contains(q)) s += 10000
-        if (p.rhythmic.contains(q)) s += 6000
-        if (p.author.contains(q)) s += 8000
-        if (p.famousLine.isNotBlank() && p.famousLine.contains(q)) s += 3000
-        s += (p.popularity.coerceAtMost(5_000_000L) / 125_000L)  // 0..40
-        return s
-    }
-
-    /** 陈列层（书架/选本与名句收录的类），同名同文时优先保留（D-015） */
-    private val CURATED_CATS =
-        setOf("shijing", "chuci", "qing_ci", "youmengying", "lunyu", "sishu", "han_wei",
-            "qianjiashi", "wudai_ci", "guwen", "laozi", "gushi19",
-            "zhuangzi", "shishuo", "shiji", "mengxue")
-
-    /** 保留优先序：家塾课本 > 陈列层 > 题短者 > id 小者 */
-    private fun compareSearchRank(a: Poem, b: Poem): Int {
-        val ac = if (a.tags.contains("唐诗三百首")) 0 else 1
-        val bc = if (b.tags.contains("唐诗三百首")) 0 else 1
-        if (ac != bc) return ac - bc
-        val al = if (a.category in CURATED_CATS) 0 else 1
-        val bl = if (b.category in CURATED_CATS) 0 else 1
-        if (al != bl) return al - bl
-        if (a.title.length != b.title.length) return a.title.length - b.title.length
-        return a.id - b.id
-    }
-
-    /** 同作者 + 同正文视为同篇（跨越全唐诗/杂曲歌辞等异名行），胜者优先保留（D-015） */
-    private fun dedupeSearchResults(list: List<Poem>): List<Poem> {
-        val best = HashMap<String, Poem>()
-        for (p in list) {
-            val key = p.author + "|" + p.body.replace(Regex("\\s"), "")
-            val prev = best[key]
-            if (prev == null || compareSearchRank(p, prev) < 0) best[key] = p
-        }
-        val out = mutableListOf<Poem>()
-        val done = HashSet<String>()
-        for (p in list) {
-            val key = p.author + "|" + p.body.replace(Regex("\\s"), "")
-            if (done.add(key)) best[key]?.let { out += it }
-        }
-        return out
-    }
-
-    /** 正文/题名/作者 LIKE 兜底（D-058 起也搜作者名）：
-     *  FTS 只索引 title+author，正文片段靠这里；排除已由 FTS 命中的 id 防重复。 */
-    private fun searchByLike(q: String, limit: Int, exclude: Set<Int> = emptySet()): List<Poem> {
-        val rows = queryPoems(
-            "$POEM_SELECT WHERE p.paragraphs LIKE ? OR p.title LIKE ? OR a.name LIKE ? LIMIT ?",
-            arrayOf("%$q%", "%$q%", "%$q%", limit.toString()),
-        )
-        return if (exclude.isEmpty()) rows else rows.filterNot { it.id in exclude }
-    }
-
-    /** 相关诗词（P1-10 语义重排）：候选池 = 同作者 ∪ 共享意象 ∪ 同体裁，加权合分：
-     *  同作者 +3、共享意象 每项 +2、同体裁 +1（有名言再 +1）。分数降序取前 N。
-     *  旧实现单取意象交集（垓下之围→夜雨寄北的噪声源），兜底体裁又无排序——重排后
-     *  同作者/同体裁名家先行，散文类（无意象）自然回到同书同作者。 */
-    fun related(poem: Poem, limit: Int = 6): List<Poem> {
-        val scored = linkedMapOf<Int, Pair<Poem, Int>>()
-        fun add(rows: List<Poem>, score: (Poem) -> Int) {
-            rows.forEach { r ->
-                if (r.id == poem.id) return@forEach
-                val cur = scored[r.id]
-                scored[r.id] = r to ((cur?.second ?: 0) + score(r))
-            }
-        }
-        if (poem.author.isNotBlank() && poem.author != "佚名") {
-            add(
-                queryPoems(
-                    "$POEM_SELECT WHERE p.id != ? AND p.author_id IN (SELECT author_id FROM poems WHERE id = ?) " +
-                        "AND p.author_id != 0 ORDER BY p.popularity DESC, p.id LIMIT 12",
-                    arrayOf(poem.id.toString(), poem.id.toString()),
-                ),
-            ) { 3 }
-        }
-        if (poem.imagery.isNotEmpty()) {
-            val marks = poem.imagery.joinToString(",") { "?" }
-            add(
-                queryPoems(
-                    "SELECT DISTINCT $CORE_COLUMNS, $IMAGERY_SUB AS imagery, $FAMOUS_SUB AS famous_line " +
-                        "FROM poems p LEFT JOIN authors a ON a.id = p.author_id " +
-                        "JOIN poem_imagery pi ON pi.poem_id = p.id " +
-                        "JOIN imagery i ON i.id = pi.imagery_id " +
-                        "WHERE i.name IN ($marks) AND p.id != ? LIMIT 40",
-                    (poem.imagery + listOf(poem.id.toString())).toTypedArray(),
-                ),
-            ) { r -> 2 * r.imagery.count { g -> poem.imagery.contains(g) } }
-        }
-        add(
-            queryPoems(
-                "$POEM_SELECT WHERE p.id != ? AND p.category = ? ORDER BY p.popularity DESC, p.id LIMIT 20",
-                arrayOf(poem.id.toString(), poem.category),
-            ),
-        ) { if (it.famousLine.isNotBlank()) 2 else 1 }
-        if (scored.isEmpty()) {
-            return queryPoems(
-                "$POEM_SELECT WHERE p.id != ? LIMIT ?",
-                arrayOf(poem.id.toString(), limit.toString()),
-            )
-        }
-        return scored.values.sortedByDescending { it.second }.take(limit).map { it.first }
-    }
-
-    // ---------- 作者 ----------
+    // ---------- 作者（D-064 已拆至 dao/AuthorDao.kt，此处仅门面委托）----------
 
     fun authorsByEra(era: String, limit: Int, offset: Int): List<Author> =
-        rdb().rawQuery(
-            "SELECT $AUTHOR_COLUMNS FROM authors a LEFT JOIN poems p ON p.author_id = a.id " +
-                "WHERE a.dynasty = ? GROUP BY a.id " +
-                "ORDER BY (a.birth_year IS NULL) ASC, a.birth_year ASC, cnt DESC, a.name ASC " +
-                "LIMIT ? OFFSET ?",
-            arrayOf(era, limit.toString(), offset.toString()),
-        ).use { c ->
-            val out = mutableListOf<Author>()
-            while (c.moveToNext()) out += c.toAuthor()
-            out
-        }
+        authorDao.authorsByEra(era, limit, offset)
 
-    /** 作者索引（批7"作者"维直出）；kind: all | poet(有诗) | ci(有词曲) | wen(有文)，按该体裁作品量序。
-     *  D-028 修订：原"词人=纯词人、古文大家=纯文作者"把苏轼/欧阳修/韩愈这类诗词文多栖大家
-     *  挡在对应分组外（"词人"搜不到苏轼、"古文大家"没有唐宋八大家）；改为"有该体裁作品即入组"。
-     *  D-030 修订：wenCats 补 youmengying（幽梦影漏出"文家"组）；ciCats 补 yuan_qu（元曲名家
-     *  入"词曲"组，分组名同步）。
-     *  体裁 tab 排除无名氏/佚名/空名防霸榜（全宋词无名氏 1568 首会压过辛弃疾）；"全部"保留。 */
-    fun authorIndex(kind: String, limit: Int, offset: Int): List<Author> {
-        // D-043 逻辑修正（用户批"古文栏出现诗歌作者/作者顺序乱没逻辑"）：
-        // ① kind 决定作品域——计数/过滤/展示全用域内口径（分栏后"全部"不再跨域）；
-        // ② 排序改朝代时序（先秦→清）+ 域内作品量，替代混朝代的纯作品量序。
-        val sumExpr = when (kind) {
-            "poet" -> "SUM(CASE WHEN p.category IN $POEM_CATS THEN 1 ELSE 0 END)"
-            "ci" -> "SUM(CASE WHEN p.category IN $CI_CATS THEN 1 ELSE 0 END)"
-            "wen" -> "SUM(CASE WHEN p.category IN $WEN_CATS THEN 1 ELSE 0 END)"
-            "poetry" -> "SUM(CASE WHEN p.category IN $POETRY_ALL_CATS THEN 1 ELSE 0 END)"
-            else -> "COUNT(p.id)"  // "any"：全分类（朝代页等场景）
-        }
-        val having = if (kind == "any") ""
-        else "HAVING cnt > 0 AND a.name NOT IN ('', '无名氏', '佚名')"
-        return rdb().rawQuery(
-            "SELECT a.id, a.name, a.dynasty, a.brief, a.birth_year, a.death_year, $sumExpr AS cnt " +
-                "FROM authors a LEFT JOIN poems p ON p.author_id = a.id " +
-                "GROUP BY a.id $having " +
-                "ORDER BY $ERA_RANK_SQL ASC, cnt DESC, a.name ASC LIMIT ? OFFSET ?",
-            arrayOf(limit.toString(), offset.toString()),
-        ).use { c ->
-            val out = mutableListOf<Author>()
-            while (c.moveToNext()) out += c.toAuthor()
-            out
-        }
-    }
+    fun authorIndex(kind: String, limit: Int, offset: Int): List<Author> =
+        authorDao.authorIndex(kind, limit, offset)
 
-    fun authorById(id: Int): Author? =
-        rdb().rawQuery(
-            "SELECT $AUTHOR_COLUMNS FROM authors a LEFT JOIN poems p ON p.author_id = a.id " +
-                "WHERE a.id = ? GROUP BY a.id",
-            arrayOf(id.toString()),
-        ).use { c -> if (c.moveToFirst()) c.toAuthor() else null }
+    fun authorById(id: Int): Author? = authorDao.authorById(id)
 
     fun poemsByAuthor(
         authorId: Int, limit: Int, offset: Int,
         type: String? = null, excludeIds: Collection<Int> = emptyList(),
-    ): List<Poem> {
-        val where = buildString {
-            append("p.author_id = ?")
-            if (type != null) append(" AND p.type = ?")
-            if (excludeIds.isNotEmpty()) append(" AND p.id NOT IN (${excludeIds.joinToString(",")})")
-        }
-        val args = mutableListOf(authorId.toString())
-        type?.let { args += it }
-        args += listOf(limit.toString(), offset.toString())
-        return queryPoems("$POEM_SELECT WHERE $where ORDER BY p.id LIMIT ? OFFSET ?", args.toTypedArray())
-    }
+    ): List<Poem> = authorDao.poemsByAuthor(authorId, limit, offset, type, excludeIds)
 
     /** 诗人主页名篇置顶（D-043 R2）：名句命中优先（雨霖铃级），名气次之。 */
-    fun poemsByAuthorTop(authorId: Int, limit: Int = 6): List<Poem> = queryPoems(
-        "$POEM_SELECT WHERE p.author_id = ? AND (p.popularity > 0 " +
-            "OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id)) " +
-            "ORDER BY EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id) DESC, " +
-            "p.popularity DESC LIMIT ?",
-        arrayOf(authorId.toString(), limit.toString()),
-    )
+    fun poemsByAuthorTop(authorId: Int, limit: Int = 6): List<Poem> =
+        authorDao.poemsByAuthorTop(authorId, limit)
 
     /** 诗人主页体裁筛选 chips：type -> 作品数。 */
-    fun authorTypeCounts(authorId: Int): Map<String, Int> = rdb().rawQuery(
-        "SELECT p.type, count(*) FROM poems p WHERE p.author_id = ? GROUP BY p.type ORDER BY count(*) DESC",
-        arrayOf(authorId.toString()),
-    ).use { c ->
-        val m = linkedMapOf<String, Int>()
-        while (c.moveToNext()) m[c.getString(0)] = c.getInt(1)
-        m
-    }
+    fun authorTypeCounts(authorId: Int): Map<String, Int> =
+        authorDao.authorTypeCounts(authorId)
 
     // ---------- 关注诗人（D-043 R2） ----------
 
-    fun followAuthor(authorId: Int, name: String, dynasty: String) {
-        wdb().insertWithOnConflict(
-            "follows", null,
-            ContentValues().apply {
-                put("author_id", authorId)
-                put("name", name)
-                put("dynasty", dynasty)
-                put("created_at", System.currentTimeMillis())
-            },
-            SQLiteDatabase.CONFLICT_REPLACE,
-        )
-    }
+    fun followAuthor(authorId: Int, name: String, dynasty: String) =
+        followDao.follow(authorId, name, dynasty)
 
-    fun unfollowAuthor(authorId: Int) {
-        wdb().delete("follows", "author_id = ?", arrayOf(authorId.toString()))
-    }
+    fun unfollowAuthor(authorId: Int) = followDao.unfollow(authorId)
 
-    fun isFollowing(authorId: Int): Boolean = rdb().rawQuery(
-        "SELECT 1 FROM follows WHERE author_id = ?", arrayOf(authorId.toString()),
-    ).use { it.moveToFirst() }
+    fun isFollowing(authorId: Int): Boolean = followDao.isFollowing(authorId)
 
-    fun followedAuthorIds(): Set<Int> = rdb().rawQuery(
-        "SELECT author_id FROM follows", null,
-    ).use { c ->
-        val out = mutableSetOf<Int>()
-        while (c.moveToNext()) out += c.getInt(0)
-        out
-    }
+    fun followedAuthorIds(): Set<Int> = followDao.followedIds()
 
     /** 关注列表（独立页）：按关注时间倒序，作者带作品量。 */
-    fun followedAuthors(): List<Author> = rdb().rawQuery(
-        "SELECT $AUTHOR_COLUMNS FROM follows fo JOIN authors a ON a.id = fo.author_id " +
-            "LEFT JOIN poems p ON p.author_id = a.id " +
-            "GROUP BY a.id ORDER BY fo.created_at DESC",
-        null,
-    ).use { c ->
-        val out = mutableListOf<Author>()
-        while (c.moveToNext()) out += c.toAuthor()
-        out
-    }
+    fun followedAuthors(): List<Author> = followDao.followedAuthors()
 
     // ---------- 收藏 ----------
 
     fun isFavorite(poemId: Int): Boolean {
         awaitData()
-        return rdb().rawQuery(
-            "SELECT 1 FROM favorites WHERE poem_id = ?", arrayOf(poemId.toString()),
-        ).use { it.moveToFirst() }
+        return favoriteDao.isFavorite(poemId)
     }
 
     /** @return 操作后的收藏状态 */
-    fun toggleFavorite(poemId: Int, now: Long = System.currentTimeMillis()): Boolean {
-        val was = isFavorite(poemId)
-        val values = ContentValues().apply {
-            put("poem_id", poemId)
-            put("created_at", now)
-        }
-        if (was) {
-            wdb().delete("favorites", "poem_id = ?", arrayOf(poemId.toString()))
-        } else {
-            wdb().insert("favorites", null, values)
-        }
-        return !was
-    }
+    fun toggleFavorite(poemId: Int, now: Long = System.currentTimeMillis()): Boolean =
+        favoriteDao.toggle(poemId, now)
 
     fun favoriteIds(): List<Int> {
         awaitData()
-        return rdb().rawQuery(
-            "SELECT poem_id FROM favorites ORDER BY created_at DESC", null,
-        ).use { c ->
-            val out = mutableListOf<Int>()
-            while (c.moveToNext()) out += c.getInt(0)
-            out
-        }
+        return favoriteDao.favoriteIds()
     }
 
     fun poemsByIds(ids: List<Int>): List<Poem> = ids.mapNotNull { poemById(it) }

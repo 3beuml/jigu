@@ -1195,3 +1195,29 @@
 - **集成**：`it_jingzi11` 增三本装载；`full_cats` 增三本使旧选段自动跳过；**DATA_VERSION 35 → 36**。
 - **结果**：库 420,834 → **421,117 篇**。**白文挂账彻底清零。**
 - **报告**：`docs/data/BATCH23-guanzi-lvshi-hanfeizi.md`。
+
+## D-064 PoemsDb 拆分：1,231 行 → 614 行，7 个 DAO（2026-12-03）
+
+- **动机（用户）**：「后期代码更好维护」，为「诗词文抽成独立项目」做准备。
+- **诊断**：`PoemsDb.kt` 1,231 行是 God Object，混 9 种职责（开库/模型/行映射/计数/
+  精选池/作品查询/作者/关注/收藏）。加功能要在大文件里翻找。
+- **⚠️ 关键判断：不拆 Gradle 多 module**。用户诉求是「好维护」，但项目是**单人 + 21 文件**，
+  拆 module 只增配置复杂度与编译时间、零收益。真正痛点是「文件太大 + 加书改码 + 分类散落」。
+- **方案：门面 + DAO 委托**（零外部改动）：
+  | 新文件 | 行数 | 职责 |
+  |---|---|---|
+  | `dao/BaseDao.kt` | 99 | 查询骨架 + 行映射（toPoem/toAuthor/toJsonList）+ awaitData 注入 |
+  | `dao/PoemDao.kt` | 401 | 作品查询 25 个方法（列表/名篇榜/搜索/相关） |
+  | `dao/CatalogDao.kt` | 218 | 元数据与计数 11 个方法（带 7 个 @Volatile 缓存） |
+  | `dao/AuthorDao.kt` | 144 | 作者索引/详情/作品/体裁 |
+  | `dao/CuratedDao.kt` | 111 | 精选池（洗牌 + 连片修复 + 题材/关注加权） |
+  | `dao/FollowDao.kt` | 54 | 关注诗人 |
+  | `dao/FavoriteDao.kt` | 42 | 收藏 |
+- **关键设计决策：模型类（Poem/Author/FamousLine）保留在 PoemsDb 内**——
+  UI 层有 33 处 `PoemsDb.Poem` 引用、遍布 9 个文件；抽出要改 9 个文件、收益低风险高。
+  DAO 通过 `import com.jigu.app.data.PoemsDb.Poem` 使用，UI 零改动。
+- **正确性验证**：拆分前后 **57 个 public 方法逐一比对，零丢失、零新增、参数签名一致**。
+- **结果**：PoemsDb 1,231 → **614 行（-50%）**；`assembleDebug` 通过；
+  `check_dao_sql.py` 扫 30 文件/38 处 rawQuery 全过。
+- **遗留**：PoemsDb 仍有「模型 + 行映射 + 查询骨架」约 120 行（被 DAO 复用，暂留）；
+  下一步可把 `Categories + 模型 + DAO` 抽成纯 Kotlin library（零 Android 依赖）实现复用。
