@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 8  # +1: follows 关注诗人表（D-043 R2）
-DATA_VERSION = 35  # +1: 批22 庄子 33 篇全本（替换旧19篇，修2.58%脱文）+ 世说新语 1,130 则全本（替换旧140则）
+DATA_VERSION = 36  # +1: 批23 管子76篇/吕氏春秋160篇/韩非子55篇全本（替换旧选段，D-063）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -1704,6 +1704,8 @@ def it_jingzi11(dataset: Path):
     选段不再重复收录，循 D-010 不重复）。底本=殆知阁，verify_j11 校验环。"""
     full = load_json(REPO / "tools/datapack/corpus/jingzi11_full.json")
     full_cats = {a["category"] for a in full["pieces"]}
+    # 批23（D-063）：这三本已整本入库（*_full.json），旧选段须跳过（D-010 不重复）
+    full_cats |= {"guanzi", "lvshi", "hanfeizi"}
     for a in full["pieces"]:
         yield {
             "category": a["category"], "title": a["title"], "author": a.get("author", ""),
@@ -1719,6 +1721,20 @@ def it_jingzi11(dataset: Path):
             "dynasty": a.get("dynasty", "先秦"), "paragraphs": a["paragraphs"],
             "section": a.get("section", ""), "chapter": a.get("chapter", ""),
         }
+    # 批23 三本白文挂账书补全（D-063）：维基文库**有标点**分页，替换旧选段。
+    #  管子 76 篇 / 15.4 万字（原 1 段）· 吕氏春秋 160 篇 / 12.3 万字（原 3 段）·
+    #  韩非子 55 篇 / 12.9 万字（原 4 段）。
+    # 之前 D-042 判「吕览无标点参照本、断句不可靠」是只查了殆知阁；
+    # 维基 `action=raw` 分页可逐篇取（世说/庄子/三本均验证成功），且有完整标点。
+    # 三本整本入后，jingzi11.json 里的旧选段由下方 full_cats 逻辑自动跳过（同 category）。
+    for fname in ("guanzi_full", "lvshi_full", "hanfeizi_full"):
+        book = load_json(REPO / f"tools/datapack/corpus/{fname}.json")
+        for a in book["pieces"]:
+            yield {
+                "category": a["category"], "title": a["title"], "author": a.get("author", ""),
+                "dynasty": a.get("dynasty", ""), "paragraphs": a["paragraphs"],
+                "section": a.get("section", ""), "chapter": a.get("chapter", ""),
+            }
     # 批12 诗词补全（D-035）：阳春集→wudai_ci、全金元词→jinyuan_ci、
     # 全唐诗补编→tang_poem、元诗选→yuan_shi（殆知阁有标点整理本，shici12.py 切分）
     # 批13 诗词补全（D-037）：晚晴簃诗汇→qing_shi（清诗全本 2.29 万首）、
@@ -1947,4 +1963,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
