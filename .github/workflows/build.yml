@@ -46,6 +46,19 @@ jobs:
       - name: Gradle assembleDebug
         run: ./gradlew --no-daemon assembleDebug
 
+      # D-065：Kotlin 单元测试（纯 JVM，无需真机/模拟器）
+      # 覆盖 breakEraRuns（日推连片）、PoemFormat（署名归一）、Categories（分类清单）、
+      # paragraphToLines（排版分句）——这些退化不崩，只会静默出错，最需要锁。
+      - name: Kotlin 单元测试
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: 上传测试报告（失败时）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+
       - name: 上传 APK 产物
         uses: actions/upload-artifact@v4
         with:
