@@ -1221,3 +1221,30 @@
   `check_dao_sql.py` 扫 30 文件/38 处 rawQuery 全过。
 - **遗留**：PoemsDb 仍有「模型 + 行映射 + 查询骨架」约 120 行（被 DAO 复用，暂留）；
   下一步可把 `Categories + 模型 + DAO` 抽成纯 Kotlin library（零 Android 依赖）实现复用。
+
+## D-065 补单元测试：33 个，纳入 CI（2026-12-03）
+
+- **背景**：项目此前**零单元测试**（`app/src/test/` 不存在），而近期踩的坑全是「不崩、只静默出错」型：
+  - `searchAuthors` 漏 SELECT → 一搜索就闪退（D-058）
+  - `followedAuthors` 漏 SELECT → 关注页崩溃（潜伏 2 个月）
+  - FTS 表建了没灌数据 → 搜索永远 0 命中（潜伏 1 个月）
+- **测试选型**：只测**纯函数/纯常量**（无需 Android 环境、无需真机、秒级运行）。
+  不引入 Robolectric/Mockito——那是另一个复杂度层级，对当前项目过度。
+- **4 个测试类 / 33 个 case**：
+  | 测试类 | case | 锁住什么 |
+  |---|---|---|
+  | `BreakEraRunsTest` | 6 | 日推「同时代连片修复」（D-018）——退化会导致连续多天同一朝代 |
+  | `PoemFormatTest` | 9 | 署名归一单一出口（D-012）——曾把意象串误读进署名位 |
+  | `CategoriesTest` | 11 | 分类清单（D-060）——漏项会让书「有卡但搜不到」，**不崩只静默失效** |
+  | `ParagraphToLinesTest` | 7 | 详情页排版分句（P排-1）——退化会撑破屏幕/丢字/标点落行首 |
+- **配置**：
+  - `gradle/libs.versions.toml` 加 `junit = "4.13.2"`
+  - `app/build.gradle.kts` 加 `testImplementation(libs.junit)` + `testOptions { unitTests.isReturnDefaultValues = true }`
+- **纳入 CI**：`.github/workflows/build.yml` 在 `assembleDebug` 后加 `testDebugUnitTest`，
+  失败时上传测试报告 artifact。**此前 CI 只 build 不测。**
+- **结果**：**33 个测试全过（0 失败）**，总耗时 <0.05s（纯 JVM）。
+- **测试设计原则（写给自己）**：
+  1. 只断言**行为契约**，不断言实现细节（如只查「最大连片 ≤2」，不查具体交换了哪两个元素）
+  2. 每个 case 注释说明「为什么测它」，方便日后判断是否该改
+  3. 覆盖边界（空/单元素/全相同/已合规）而不只测正路
+- **手动跑**：`./gradlew --no-daemon testDebugUnitTest`

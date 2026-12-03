@@ -14,6 +14,10 @@ if (keystorePropsFile.exists()) {
 }
 
 android {
+    // D-065：单元测试（纯 JVM，无需真机）
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
     namespace = "com.jigu.app"
     compileSdk = 36
 
@@ -77,4 +81,6 @@ dependencies {
     implementation(libs.androidx.work.runtime)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
 }
+

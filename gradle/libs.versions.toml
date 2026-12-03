@@ -9,6 +9,7 @@ composeBom = "2024.12.01"
 navigation = "2.8.5"
 glance = "1.1.1"
 work = "2.10.0"
+junit = "4.13.2"
 
 [libraries]
 androidx-glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
@@ -25,6 +26,9 @@ androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
+
+# 单元测试（D-065）：锁住重构成果，防 searchAuthors 漏 SELECT 类 bug 复发
+junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
