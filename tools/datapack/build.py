@@ -36,7 +36,7 @@ T2S = OpenCC("t2s")
 
 REPO = Path(__file__).resolve().parents[2]
 
-SCHEMA_VERSION = 8  # +1: follows 关注诗人表（D-043 R2）
+SCHEMA_VERSION = 9  # +1: annotations 赏析层表（D-066：出处标注 + 公版评点）
 DATA_VERSION = 36  # +1: 批23 管子76篇/吕氏春秋160篇/韩非子55篇全本（替换旧选段，D-063）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
@@ -80,6 +80,24 @@ CREATE INDEX idx_poems_type     ON poems(type);
 CREATE INDEX idx_poems_era      ON poems(era);
 CREATE INDEX idx_poems_author   ON poems(author_id);
 CREATE INDEX idx_poems_title    ON poems(title);
+
+-- 赏析层（D-066 / D-054 决策 3）：出处标注 + 公版评点全文。
+-- 为什么不复用 poems.notes：notes 是纯字符串数组，无法区分「注释/评点/赏析」，
+-- 也没有「评者/书名」结构化字段（D-054 要求「出处标注」，必须结构化）。
+-- kind: note=辞解注释 / comment=公版评点 / appreciation=赏析（**仅收公版，禁现代鉴赏辞典**）
+-- source: 评点出处书名（如「幽梦影」「人间词话」）；author: 评者（如「曹秋岳」）
+-- ⚠️ 铁律：appreciation 一律不得收今人撰写的鉴赏文字（D-066 已清理水墨唐诗 119 条现代赏析）。
+CREATE TABLE annotations(
+  id       INTEGER PRIMARY KEY,
+  poem_id  INTEGER NOT NULL REFERENCES poems(id),
+  kind     TEXT NOT NULL,              -- note | comment | appreciation
+  source   TEXT NOT NULL DEFAULT '',   -- 出处书名
+  author   TEXT NOT NULL DEFAULT '',   -- 评者
+  body     TEXT NOT NULL,              -- 全文
+  seq      INTEGER NOT NULL DEFAULT 0  -- 同诗多条排序
+);
+CREATE INDEX idx_anno_poem ON annotations(poem_id);
+CREATE INDEX idx_anno_kind ON annotations(kind);
 
 -- 名句表（今日页亮一句、名句模块浏览）；种子见 FAMOUS_LINES，构建期解析回 poem_id
 CREATE TABLE famous_lines(
@@ -896,12 +914,13 @@ def it_shuimotangshi(dataset: Path):
     if not p.exists():
         return
     for r in load_json(p):
-        # prologue 实为现代赏析文（非古典小序），入 notes 评点区，标"赏析："（P1-10）
-        notes = ([f"赏析：{r['prologue']}"] if r.get("prologue") else [])
+        # D-066（修订 P1-10）：数据集 prologue 是**今人撰写的现代赏析文**，非公版评点——
+        # 入库即构成侵权风险（与 D-054 决策 3「仅出处标注 + 公版评点」冲突）。
+        # 原实现（P1-10）把它标「赏析：」放进 notes，实测 119 条；本次**不再收录**。
+        # 水墨唐诗仍以 tags 标记保留其选本身份（书架「水墨唐诗」卡正常）。
         yield {
             "category": "tang_poem", "title": r["title"], "author": r["author"],
             "dynasty": "唐", "paragraphs": r["paragraphs"], "tags": ["水墨唐诗"],
-            "notes": notes,
         }
 
 
@@ -1517,6 +1536,78 @@ def two_clauses_around(paragraph: str, hint: str) -> str | None:
     return out if len(out) >= 6 else None
 
 
+def fill_annotations(conn):
+    """赏析层构建（D-066 / D-054 决策 3）：poems.notes → annotations 结构化表。
+
+    为什么建表：notes 是纯字符串数组，无法表达「评者/出处/类型」，
+    而 D-054 要求「出处标注」必须结构化。新表支撑 UI 分栏展示（注释 / 评点）。
+
+    三类分流：
+      1. 「X曰：…」→ kind=comment（公版评点），author=X、source=出处书名
+      2. 「评：X曰：…」→ 同上，剥「评：」前缀
+      3. 「赏析：…」→ **丢弃**（今人撰写，侵权）。注：D-066 已在源头停收水墨唐诗 prologue，
+         此处兜底仍在，防日后数据源回流。
+      4. 「数字.xx」→ kind=note（辞解注释），去编号
+      5. 其他 → kind=note 兜底
+    """
+    import re as _re
+
+    SOURCE_OF = {
+        "youmengying": "幽梦影",
+        "jinsanbai_ci": "近三百年名家词选",
+        "wudai_ci": "花间集",
+        "jinyuan_ci": "全金元词",
+    }
+    SPEAKER_RE = _re.compile(r"^(.{1,12}?)曰[：:](.*)$", _re.S)
+    PING_PREFIX_RE = _re.compile(r"^评[：:]\s*")
+    NUM_PREFIX_RE = _re.compile(r"^\s*\d+[\.．、]\s*")
+    MODERN_RE = _re.compile(r"^\s*赏析[：:]")
+
+    conn.execute("DELETE FROM annotations")
+    rows = conn.execute(
+        "SELECT id, category, notes FROM poems WHERE notes != '[]' AND notes IS NOT NULL"
+    ).fetchall()
+
+    total = comments = notes_n = dropped = 0
+    for pid, cat, nj in rows:
+        source = SOURCE_OF.get(cat, "")
+        try:
+            items = json.loads(nj)
+        except Exception:
+            continue
+        seq = 0
+        for raw in items:
+            if not isinstance(raw, str) or not raw.strip():
+                continue
+            n = raw.strip()
+            if MODERN_RE.match(n):          # 现代赏析：丢弃
+                dropped += 1
+                continue
+            n2 = PING_PREFIX_RE.sub("", n)
+            m = SPEAKER_RE.match(n2)
+            if m and m.group(2).strip():    # 公版评点
+                conn.execute(
+                    "INSERT INTO annotations(poem_id,kind,source,author,body,seq) VALUES(?,?,?,?,?,?)",
+                    (pid, "comment", source, m.group(1).strip(), m.group(2).strip(), seq),
+                )
+                comments += 1
+            else:
+                m2 = NUM_PREFIX_RE.match(n2)
+                body = n2[m2.end():].strip() if m2 else n2
+                if not body:
+                    continue
+                conn.execute(
+                    "INSERT INTO annotations(poem_id,kind,source,author,body,seq) VALUES(?,?,?,?,?,?)",
+                    (pid, "note", "" if not m2 else source, "", body, seq),
+                )
+                notes_n += 1
+            seq += 1
+            total += 1
+    conn.commit()
+    print(f"    [赏析] annotations {total} 条（评点 {comments} / 注释 {notes_n}"
+          + (f" / 丢弃现代赏析 {dropped}" if dropped else "") + "）")
+
+
 def fill_famous_lines(conn):
     n = 0
     # 第一轮：手写种子（优先；line=sentence anchor）
@@ -1912,6 +2003,7 @@ def build(db_path: Path, dataset: Path, label: str, full: bool, fts: bool = True
         smooth_grouped_popularity(db.conn)  # 必须在名气回填之后（热度为 0 时无组可合）
     fill_famous_lines(db.conn)
     annotate(db.conn)
+    fill_annotations(db.conn)
     print(f"  [{label}] 意象打标 + 节气节日配诗完成（{time.time()-t0:.0f}s）："
           f"意象 {db.conn.execute('SELECT count(*) FROM imagery').fetchone()[0]} 类，"
           f"配诗键 {db.conn.execute('SELECT count(DISTINCT key) FROM calendar_map').fetchone()[0]} 个")
@@ -1963,5 +2055,6 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 

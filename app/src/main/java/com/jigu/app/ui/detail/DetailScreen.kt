@@ -64,6 +64,8 @@ fun DetailScreen(id: Int, onBack: () -> Unit, onOpen: (Int) -> Unit, highlight: 
     val context = LocalContext.current
     var poem by remember { mutableStateOf<PoemsDb.Poem?>(null) }
     var related by remember { mutableStateOf<List<PoemsDb.Poem>>(emptyList()) }
+    // 赏析层（D-066）：注释 / 公版评点
+    var anno by remember { mutableStateOf<PoemsDb.Annotations?>(null) }
     var vertical by rememberSaveable { mutableStateOf(false) }
     val bodyScroll = rememberScrollState()
 
@@ -82,6 +84,7 @@ fun DetailScreen(id: Int, onBack: () -> Unit, onOpen: (Int) -> Unit, highlight: 
                 poem = it
                 themes = db.themesFor(it.id)
                 related = db.related(it)
+                anno = db.annotationsFor(it.id)
             }
         }
     }
@@ -256,18 +259,49 @@ fun DetailScreen(id: Int, onBack: () -> Unit, onOpen: (Int) -> Unit, highlight: 
                 Spacer(Modifier.height(24.dp))
             }
 
-            // 公版评点（幽梦影等自带；正式评点库阶段 4+）
-            if (p.notes.isNotEmpty()) {
-                SectionTitle("评点")
-                p.notes.forEach {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
+            // 赏析层（D-066 / D-054 决策 3）：注释与公版评点分栏展示，评点带出处标注。
+            // 旧实现直接平铺 p.notes（混着注释与评点、无出处）——正是 D-054 要改的。
+            // 先取局部变量：anno 是 delegated property，Kotlin 无法智能转换。
+            val a = anno
+            if (a != null && !a.isEmpty) {
+                if (a.notes.isNotEmpty()) {
+                    SectionTitle("注释")
+                    a.notes.forEach { n ->
+                        Text(
+                            text = n.body,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 3.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
                 }
-                Spacer(Modifier.height(24.dp))
+                if (a.comments.isNotEmpty()) {
+                    SectionTitle("评点")
+                    a.comments.forEach { c ->
+                        Column(modifier = Modifier.padding(vertical = 5.dp)) {
+                            Text(
+                                text = c.body,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // 出处标注（D-054 决策 3）：评者 / 书名
+                            val attribution = listOfNotNull(
+                                c.author.takeIf { it.isNotBlank() }?.let { "—— $it" },
+                                c.source.takeIf { it.isNotBlank() }?.let { "《$it》" },
+                            ).joinToString(" ")
+                            if (attribution.isNotBlank()) {
+                                Text(
+                                    text = attribution,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
             }
 
             // 相关诗词

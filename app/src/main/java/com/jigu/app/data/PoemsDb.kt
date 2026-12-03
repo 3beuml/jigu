@@ -345,6 +345,24 @@ class PoemsDb private constructor(context: Context) {
         val workCount: Int,
     )
 
+    /** 赏析条目（D-066 / D-054 决策 3）：注释或公版评点。
+     *  kind = "note"（辞解注释）| "comment"（公版评点，带评者/出处）。
+     *  ⚠️ 不收今人鉴赏文字（D-054 决策 3：只收公版评点）。 */
+    data class Annotation(
+        val kind: String,
+        val source: String,
+        val author: String,
+        val body: String,
+    )
+
+    /** 一首诗的赏析层，按类型分组（详情页分两栏展示）。 */
+    data class Annotations(
+        val notes: List<Annotation>,
+        val comments: List<Annotation>,
+    ) {
+        val isEmpty: Boolean get() = notes.isEmpty() && comments.isEmpty()
+    }
+
     /** 名句条目（书库"名句"卡，批1）：名句行 + 出处（今日页同源数据，D-011）；
      *  category（R5 名句体系）：来源卡分类，供 经典/诗词/古文 分组筛选用。 */
     data class FamousLine(
@@ -472,6 +490,9 @@ class PoemsDb private constructor(context: Context) {
     // ---------- 作品查询（D-064 已拆至 dao/PoemDao.kt，此处仅门面委托）----------
 
     fun poemById(id: Int): Poem? = poemDao.poemById(id)
+
+    /** 赏析层（D-066）：一首诗的注释与公版评点。 */
+    fun annotationsFor(poemId: Int): Annotations = poemDao.annotationsFor(poemId)
 
     fun poemAtOffset(offset: Int): Poem? = poemDao.poemAtOffset(offset)
 

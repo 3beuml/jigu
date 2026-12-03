@@ -5,6 +5,7 @@ import com.jigu.app.data.Categories
 import com.jigu.app.data.PoemsDb
 import com.jigu.app.data.PoemsDb.Author
 import com.jigu.app.data.PoemsDb.FamousLine
+import com.jigu.app.data.PoemsDb.Annotations
 import com.jigu.app.data.PoemsDb.Poem
 
 /**
@@ -41,6 +42,29 @@ class PoemDao(
     fun poemById(id: Int): Poem? = queryPoem(
         "$POEM_SELECT WHERE p.id = ?", arrayOf(id.toString()),
     )
+
+    /** 赏析层（D-066）：一首诗的注释与评点，按 kind 分组、seq 排序。 */
+    fun annotationsFor(poemId: Int): Annotations {
+        val rows = rdb().rawQuery(
+            "SELECT kind, source, author, body FROM annotations WHERE poem_id = ? ORDER BY seq",
+            arrayOf(poemId.toString()),
+        ).use { c ->
+            val out = mutableListOf<PoemsDb.Annotation>()
+            while (c.moveToNext()) {
+                out += PoemsDb.Annotation(
+                    kind = c.getString(0),
+                    source = c.getString(1) ?: "",
+                    author = c.getString(2) ?: "",
+                    body = c.getString(3) ?: "",
+                )
+            }
+            out
+        }
+        return Annotations(
+            notes = rows.filter { it.kind == "note" },
+            comments = rows.filter { it.kind == "comment" },
+        )
+    }
 
     fun poemAtOffset(offset: Int): Poem? = queryPoem(
         "${POEM_SELECT}LIMIT 1 OFFSET ?", arrayOf(offset.toString()),
