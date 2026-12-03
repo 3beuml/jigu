@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 8  # +1: follows 关注诗人表（D-043 R2）
-DATA_VERSION = 34  # +1: 批21 三本古文整本——淮南子 21 篇/国语 20 篇/晏子春秋 215 章（D-057）
+DATA_VERSION = 35  # +1: 批22 庄子 33 篇全本（替换旧19篇，修2.58%脱文）+ 世说新语 1,130 则全本（替换旧140则）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -744,14 +744,16 @@ def it_gushi19(dataset: Path):
 
 
 def it_zhuangzi(dataset: Path):
-    """庄子（批5，D-010 外部扩容第三例）：内篇七全 + 外篇名篇二，corpus/zhuangzi.json。
-    底本=道藏南华经白文本（河上公系传本，有标点）；章题=篇名。"""
-    d = load_json(REPO / "tools/datapack/corpus/zhuangzi.json")
+    """庄子全本（D-061，批22 替换旧选段）：corpus/zhuangzi_full.json —— 维基文库 33 篇
+    （内 7 + 外 15 + 杂 11，33/33 页 100% 校对标记，PD-old）。
+    **替换旧 19 篇道藏底本**：旧本经逐篇 difflib 实测有 2.58% 系统性脱文
+    （893/34,619 字，如「修为而已矣」漏「而」、「就薮泽」漏「薮」）。"""
+    d = load_json(REPO / "tools/datapack/corpus/zhuangzi_full.json")
     for a in d["pieces"]:
         yield {
-            "category": "zhuangzi", "title": a["title"], "author": "庄子",
-            "dynasty": a.get("dynasty", "战国"), "paragraphs": a["paragraphs"],
-            "chapter": a.get("chapter", ""),
+            "category": "zhuangzi", "title": a["title"], "author": a.get("author", "庄周"),
+            "dynasty": a.get("dynasty", "先秦"), "paragraphs": a["paragraphs"],
+            "section": a.get("section", ""), "chapter": a.get("chapter", ""),
         }
 
 
@@ -774,14 +776,15 @@ def it_shiji(dataset: Path):
 
 
 def it_shishuo(dataset: Path):
-    """世说新语名则（批5，D-010 外部扩容·三书之一）：corpus/shishuo.json——
-    选名则、手工通行标点、四库本白文逐字校验；chapter=门名。"""
-    d = load_json(REPO / "tools/datapack/corpus/shishuo.json")
+    """世说新语全本（D-062，批22 替换旧 140 则）：corpus/shishuo_full.json —— 维基文库
+    36 门 1,130 则（逐门条数与传世本 0 偏差，PD-old），chapter=门名。
+    **替换旧 140 则选段**：旧本有 2 则门归类错误（术解其二/其三实属巧艺门）。"""
+    d = load_json(REPO / "tools/datapack/corpus/shishuo_full.json")
     for a in d["pieces"]:
         yield {
-            "category": "shishuo", "title": a["title"], "author": "刘义庆",
-            "dynasty": a.get("dynasty", "南北朝"), "paragraphs": a["paragraphs"],
-            "chapter": a.get("chapter", ""),
+            "category": "shishuo", "title": a["title"], "author": a.get("author", "刘义庆"),
+            "dynasty": a.get("dynasty", "南朝宋"), "paragraphs": a["paragraphs"],
+            "section": a.get("section", ""), "chapter": a.get("chapter", ""),
         }
 
 
@@ -1232,13 +1235,15 @@ FAMOUS_LINES = [
     ("毛遂自荐", "三寸之舌"), ("完璧归赵", "怒发上冲冠"),
     ("太史公赞", "高山仰止"), ("大风歌", "大风起兮"),
     ("徙木立信", "予五十金"),
-    ("言语·", "小时了了"), ("言语·", "柳絮因风"),
-    ("言语·", "木犹如此"), ("言语·", "克复神州"),
-    ("雅量·", "坦腹"), ("雅量·", "大破贼"),
-    ("文学·", "相煎何太急"), ("捷悟·", "绝妙好辞"),
-    ("伤逝·", "人琴俱亡"), ("任诞·", "乘兴而行"),
-    ("自新·", "朝闻夕死"), ("俭啬·", "钻其核"),
-    ("惑溺·", "卿卿"), ("假谲·", "梅林"),
+    # 世说新语（D-062 批22 起全本 1,130 则，题名格式「世说新语·门·其N」，
+    # 锚点用门名前缀「世说新语·言语」即可 LIKE 命中）
+    ("世说新语·言语", "小时了了"), ("世说新语·言语", "柳絮因风"),
+    ("世说新语·言语", "木犹如此"), ("世说新语·言语", "克复神州"),
+    ("世说新语·雅量", "坦腹"), ("世说新语·雅量", "大破贼"),
+    ("世说新语·文学", "相煎何太急"), ("世说新语·捷悟", "绝妙好辞"),
+    ("世说新语·伤逝", "人琴俱亡"), ("世说新语·任诞", "乘兴而行"),
+    ("世说新语·自新", "朝闻夕死"), ("世说新语·俭啬", "钻其核"),
+    ("世说新语·惑溺", "卿卿"), ("世说新语·假谲", "梅林"),
     # ---------- 名句表扩容（D-024，点名录入第二批；锚点=标题子串+正文子串，逐条真库命中） ----------
     # 唐 · 名篇名联
     ("登幽州台歌", "前不见古人"), ("春江花月夜", "海上明月"),
@@ -1942,3 +1947,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
