@@ -9,6 +9,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -151,7 +154,26 @@ fun JiguApp() {
     // 悬浮胶囊 dock（D-025，骨架移植自 ZZUPocket AppNav 0.33.0 方案）：
     // 不再吃内容区——内容全高滚动从胶囊底下穿过，各滚动容器挂 DOCK_CLEARANCE。
     Box(Modifier.fillMaxSize()) {
-        NavHost(nav, startDestination = "today") {
+        // D-072 转场（UI 调研 A2）：此前 NavHost 无任何转场 → 页面硬切，「纸感」被关灯式跳转打碎。
+        // 设计原则（微诗开发者长文）：「怎样让人读得更舒服，而不是看起来更古风」
+        //   → 只做 opacity 淡入淡出，**禁位移**（横滑/缩放会破坏安静阅读的静止感）。
+        //   400ms 偏慢但符合「翻页」呼吸感；退场 240ms 略快，让新页更早出现。
+        NavHost(
+            nav,
+            startDestination = "today",
+            enterTransition = {
+                fadeIn(animationSpec = tween(durationMillis = 400))
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(durationMillis = 240))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(durationMillis = 400))
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(durationMillis = 240))
+            },
+        ) {
             composable("today") {
                 TodayScreen(
                     onOpen = openDetail,

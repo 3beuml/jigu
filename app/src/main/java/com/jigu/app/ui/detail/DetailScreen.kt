@@ -164,9 +164,9 @@ fun DetailScreen(id: Int, onBack: () -> Unit, onOpen: (Int) -> Unit, highlight: 
             Spacer(Modifier.height(16.dp))
             Text(
                 text = p.title,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                ),
+                // D-072：去掉硬编码 FontFamily.Serif —— 与全局 JiguTypography（文楷）统一家族。
+                // 此前标题用系统 Serif、正文用文楷，一家页面里两套字体，层级感直接失效。
+                style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),

@@ -40,6 +40,102 @@ val PoemBodySmallStyle = TextStyle(
     lineHeight = 18.sp,
 )
 
+/**
+ * 全局排版体系（D-072 / UI 调研 A1）。
+ *
+ * **为什么建**：此前 `Typography()` 用 Material3 默认值——字体家族是系统 Roboto/思源，
+ * 而详情页标题又硬编码 `FontFamily.Serif`，导致「标题、正文、界面文字」三家字体并存，
+ * 层级感完全失效（UI 调研原话：「自相矛盾，不是缺美术」）。
+ *
+ * **设计原则**（取自微诗开发者长文）：
+ * 「每一处调整都在回答一个问题：怎样让人读得更舒服，而不是看起来更古风」
+ * → 所以：
+ * 1. **全家族统一文楷**：中文字体只有一套，靠字号/字重/字距建层级，不靠混搭字体。
+ *    文楷本身是有书写感的楷体，已足够「古」；再混宋体反而割裂。
+ * 2. **行高放宽**：中文方块字比拉丁字母需要更多行距，默认 1.2~1.4 偏挤，取 1.5~1.7。
+ * 3. **字重克制**：只用 Normal/Medium，不用 Bold——书法感字体加粗会显「黑体化」。
+ * 4. **标题微收字距**：中文标题字距略收（-0.2sp）显紧凑庄重；正文不动。
+ */
+val JiguTypography = Typography(
+    // 大标题（今日页年月、详情页诗题）：有意境，稍大
+    displaySmall = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Medium,
+        fontSize = 32.sp,
+        lineHeight = 44.sp,
+        letterSpacing = 1.sp,
+    ),
+    // 页面标题
+    headlineMedium = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Medium,
+        fontSize = 22.sp,
+        lineHeight = 32.sp,
+        letterSpacing = 0.5.sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Medium,
+        fontSize = 19.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 0.3.sp,
+    ),
+    // 区块标题（「注释」「评点」「相关诗词」等）
+    titleLarge = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Medium,
+        fontSize = 17.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.5.sp,
+    ),
+    titleMedium = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+    ),
+    // 正文：界面文字用 16sp/26sp（比默认宽松）
+    bodyLarge = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 26.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 23.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 19.sp,
+    ),
+    // 标签/按钮
+    labelLarge = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.3.sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = Wenkai,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.2.sp,
+    ),
+)
+
 // 宣纸与墨（D-004 素雅主调），主色随节气换传统色（D-004 节气换肤），印章朱红保持品牌不变
 private val XuanPaper = Color(0xFFF7F3EA)
 private val XuanPaperDim = Color(0xFFEFE9DC)
@@ -138,7 +234,7 @@ fun JiguTheme(
                 OnCinnabar
             },
         ),
-        typography = Typography(),
+        typography = JiguTypography,
         content = content,
     )
 }
