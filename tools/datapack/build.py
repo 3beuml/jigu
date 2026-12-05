@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 9  # +1: annotations 赏析层表（D-066：出处标注 + 公版评点）
-DATA_VERSION = 38  # +1: 批26 唐诗纪事整本 848 条/50.3 万字（D-069）
+DATA_VERSION = 39  # +1: 数据卫生清洗（D-071：符号污染 32 条 + 隐蔽污染 157 条）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -532,6 +532,15 @@ class Db:
         elif rec.get("category") == "tang_ci":
             paras = [re.sub(r"【[^】]*】", "", p).strip() for p in paras]
             paras = [p for p in paras if p]
+        # D-071 数据卫生（入库前统一清洗，覆盖所有数据源）：
+        # 用户报「数字有遮挡 / 显示怪字符」，排查发现是底本脏数据，全库 289 处：
+        #   注释编号 [1]、OCR 页码 ?102?、网页源码混入、重复标点 。。、残卷标记 #1、圈码 ①②
+        # 在此统一清洗（比逐 corpus 改更可靠——corpus 只覆盖部分源，数据集目录才是主源）。
+        paras = [clean_paragraph(p) for p in paras]
+        paras = [p for p in paras if p]
+        # 纯标点残段（如单独一个「。」「，」）：底本把重复标点拆成独立段落所致，
+        # 会渲染出一个孤零零的标点（用户看到的「怪字符」之一）。丢弃。
+        paras = [p for p in paras if re.search(r"[\u4e00-\u9fffA-Za-z0-9]", p)]
         body = "\n".join(paras)
         # 作者名先归一再算 hash——归一的同文同卡条目由 UNIQUE(category,hash) 自动去重
         aname, adyn = fix_author(rec.get("author", ""), rec.get("dynasty", ""))
@@ -922,6 +931,50 @@ def it_shuimotangshi(dataset: Path):
             "category": "tang_poem", "title": r["title"], "author": r["author"],
             "dynasty": "唐", "paragraphs": r["paragraphs"], "tags": ["水墨唐诗"],
         }
+
+
+def clean_paragraph(p: str) -> str:
+    """入库前的段落卫生清洗（D-071）。
+
+    用户报「数字有遮挡、显示怪字符」，实测全库 289 处底本脏数据，类型：
+      1. 注释编号 `[1]` `[2]`（人间词话删稿等）—— 读者不该看到
+      2. OCR 页码 `?102?` `?125?`（墨子等，扫描时页码混入正文）
+      3. **网页源码混入**（元曲《双调·蟾宫曲》尾部有 HTTP 响应头 + 网站导航）
+      4. 重复标点 `。。` `！。` `？。`（底本录入错误，实测 1,395 处）
+      5. 残卷标记 `#1`（道藏底本特有）
+      6. 圈码 `①②③`
+      7. 分页符 `----07----`
+
+    **不处理**：
+      - `□`/`囗` 缺字框 —— 古籍整理的标准学术标记（表示底本残损），保留是诚实；
+        实测这些框在原底本里就存在（全唐诗补编 1,838、列朝诗集 243 等）。
+      - `。：` `。「` 这类正常衔接标点。
+    """
+    s = p
+    # 1) 网页源码/导航：从标记起全部截断（这些永远在正文末尾）
+    m = re.search(
+        r"(中国诗歌[库典坛人]|中华诗库|\{Connection=|Content-Type=\[text/html"
+        r"|Last-Modified=\[|中国诗人首页)", s)
+    if m:
+        s = s[: m.start()].rstrip()
+    # 2) OCR 页眉/页脚（含卷名 + 长横线）
+    s = re.sub(r"[^\s。！？]{0,12}第[一二三四五六七八九十百]+-{4,}", "", s)
+    # 3) 注释编号 / 圈码 / 残卷井号 / OCR 页码 / 分页符
+    s = re.sub(r"\[\d+\]", "", s)
+    s = re.sub(r"[①②③④⑤⑥⑦⑧⑨⑩]", "", s)
+    s = re.sub(r"#\d+", "", s)
+    s = re.sub(r"\?{1,2}\d+\?{0,2}", "", s)
+    s = re.sub(r"-{4,}\s*\d*\s*-{4,}", "", s)
+    # 4) HTTP 状态码（荀子「必出于HTTP/1.0502犯分乱理」→ 502 是 HTTP 串的一部分）
+    s = re.sub(r"HTTP/\d\.\d?", "", s)
+    s = re.sub(r"(?<=[\u4e00-\u9fff])50[234](?=[\u4e00-\u9fff])", "", s)
+    # 5) 重复标点：同类重复只留一个；句末标点后接逗/顿号取句末
+    s = re.sub(r"([。！？；])\1+", r"\1", s)
+    s = re.sub(r"([，、])\1+", r"\1", s)
+    s = re.sub(r"([。！？；])[，、]", r"\1", s)
+    # 6) 连续 3+ 空格/全角空格折叠
+    s = re.sub(r"[ \u3000]{3,}", " ", s)
+    return s.strip()
 
 
 def split_author_dynasty(raw: str) -> tuple[str, str]:
@@ -2077,6 +2130,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
