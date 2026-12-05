@@ -55,6 +55,7 @@ import com.jigu.app.ui.theme.PoemTitleStyle
 import com.jigu.app.ui.theme.Wenkai
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.jigu.app.ui.theme.SemanticColors
 
 /** 详情页：原文 / 诗人小传 / 意象与标签 / 相关诗词；横竖排切换（D-007 雅言取材）。
  *  批11：赏画体系整体拆除（用户定案美术搁置）——正文背景画、赏画行、鉴赏入口已移除。
@@ -325,7 +326,7 @@ fun DetailScreen(id: Int, onBack: () -> Unit, onOpen: (Int) -> Unit, highlight: 
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    HorizontalDivider(color = SemanticColors.divider)
                 }
             }
             Spacer(Modifier.height(com.jigu.app.DOCK_CLEARANCE))
@@ -380,7 +381,7 @@ private fun ParaSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+                HorizontalDivider(color = SemanticColors.divider)
             }
         }
     }

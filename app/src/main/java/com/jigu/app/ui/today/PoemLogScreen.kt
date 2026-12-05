@@ -54,6 +54,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import com.jigu.app.ui.theme.SemanticColors
 
 /** 每日一句·诗历（R3 几枝化 + D-053 月历化）：
  *  顶部月历（有记录=实心墨点、节气日=朱色描边、点格跳到当日句、可翻月），
@@ -226,7 +227,7 @@ fun PoemLogScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        HorizontalDivider(color = SemanticColors.dividerFaint)
                     }
                 }
             }
@@ -351,7 +352,7 @@ private fun MonthCalendar(
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+        HorizontalDivider(color = SemanticColors.dividerFaint)
     }
 }
 

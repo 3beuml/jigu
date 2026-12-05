@@ -61,6 +61,7 @@ import com.jigu.app.ui.theme.PoemTitleStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.jigu.app.ui.common.EmptyState
+import com.jigu.app.ui.theme.SemanticColors
 
 /** 分栏（D-030）：诗词 / 古文两个顶层 tab 各有专属维度 */
 enum class LibrarySection { POETRY, PROSE }
@@ -929,7 +930,7 @@ fun ModuleScreen(key: String, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        HorizontalDivider(color = SemanticColors.divider)
                     }
                 }
             }

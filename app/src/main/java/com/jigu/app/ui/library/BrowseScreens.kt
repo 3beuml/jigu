@@ -50,6 +50,7 @@ import com.jigu.app.ui.theme.PoemTitleStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.jigu.app.ui.common.EmptyState
+import com.jigu.app.ui.theme.SemanticColors
 
 /** 朝代固定顺序与纪年（时间轴展示用；数据里没有的朝代不显示） */
 val ERA_ORDER = listOf("先秦", "汉", "魏晋", "南北朝", "隋", "唐", "五代", "宋", "元", "明", "清")
@@ -169,7 +170,7 @@ fun EraAuthorsScreen(era: String, onBack: () -> Unit, onOpenAuthor: (Int) -> Uni
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                HorizontalDivider(color = SemanticColors.divider)
             }
             if (hasMore && authors.isNotEmpty()) {
                 item {
@@ -237,7 +238,7 @@ fun AuthorIndexScreen(onBack: () -> Unit, onOpenAuthor: (Int) -> Unit) {
                         )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                HorizontalDivider(color = SemanticColors.divider)
             }
             if (hasMore && authors.isNotEmpty()) {
                 item {
@@ -353,7 +354,7 @@ fun AuthorScreen(authorId: Int, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                                 }
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        HorizontalDivider(color = SemanticColors.dividerFaint)
                     }
 
                     // —— 名篇区（与列表行同款式）——
@@ -367,7 +368,7 @@ fun AuthorScreen(authorId: Int, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                         topPoems.forEach { p ->
                             PoemRow(p, onClick = { onOpen(p.id) }, hideAuthor = true)
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        HorizontalDivider(color = SemanticColors.dividerFaint)
                     }
 
                     // —— 作品区：体裁筛选 chips ——
@@ -492,7 +493,7 @@ fun FollowsScreen(onBack: () -> Unit, onOpenAuthor: (Int) -> Unit) {
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    HorizontalDivider(color = SemanticColors.dividerFaint)
                 }
             }
         }
@@ -595,7 +596,7 @@ fun RhythmicIndexScreen(type: String, onBack: () -> Unit, onOpenRhythmic: (Strin
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                HorizontalDivider(color = SemanticColors.divider)
             }
             if (hasMore && items.isNotEmpty()) {
                 item {
@@ -786,7 +787,7 @@ fun FamousLinesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    HorizontalDivider(color = SemanticColors.divider)
                 }
                 if (hasMore && filter == "全部" && lines.isNotEmpty()) {
                     item {
@@ -859,7 +860,7 @@ fun GuwenSourcesScreen(onBack: () -> Unit, onOpenSource: (String) -> Unit) {
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                HorizontalDivider(color = SemanticColors.divider)
             }
         }
     }
@@ -928,7 +929,7 @@ fun PopularListScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {    val contex
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                HorizontalDivider(color = SemanticColors.divider)
             }
             if (hasMore && poems.isNotEmpty()) {
                 item {

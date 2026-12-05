@@ -53,6 +53,7 @@ import com.jigu.app.data.WeatherService
 import com.jigu.app.data.PoemsDb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.jigu.app.ui.theme.SemanticColors
 
 /** 我的：收藏/名句入口、今日诗偏好、真实设置开关、数据信息、致谢与许可 */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -354,7 +355,7 @@ private fun Info(label: String, content: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(6.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        HorizontalDivider(color = SemanticColors.divider)
     }
 }
 
