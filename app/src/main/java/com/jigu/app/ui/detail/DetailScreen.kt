@@ -305,6 +305,19 @@ fun DetailScreen(id: Int, onBack: () -> Unit, onOpen: (Int) -> Unit, highlight: 
                 }
             }
 
+            // 底本缺字说明（D-076）：正文含 □ 时给一次解释。
+            // □ 是古籍整理的标准学术标记（底本残损），数据层保留是诚实；
+            // 但读者第一次见到会以为是乱码/缺字体，需一句话说清。
+            if (p.paragraphs.any { it.contains('□') || it.contains('囗') }) {
+                Text(
+                    text = "文中的 □ 表示底本此处残损，原字无法辨认——保留空缺而非臆补。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+
             // 相关诗词
             if (related.isNotEmpty()) {
                 SectionTitle("相关诗词")
@@ -455,12 +468,18 @@ private fun VerticalPoem(paragraphs: List<String>) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             colText.forEach { ch ->
                                 if (ch in VERTICAL_DROP) return@forEach
+                                // D-076：缺字框在竖排里同样弱化（否则单字独立渲染时更醒目）
+                                val isMissing = ch == '□' || ch == '囗'
                                 Text(
                                     text = ch.toString(),
                                     fontSize = 24.sp,
                                     lineHeight = 28.sp,
                                     fontFamily = Wenkai,
-                                    color = MaterialTheme.colorScheme.onBackground,
+                                    color = if (isMissing) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onBackground
+                                    },
                                     textAlign = TextAlign.Center,
                                 )
                             }

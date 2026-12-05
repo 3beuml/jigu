@@ -178,22 +178,41 @@ private fun highlightText(text: String, highlight: String): AnnotatedString {
 /** 居中诗行（P排-2）：行尾句读的墨迹占字面左半，右半空格把视觉重心拖偏——整行右移 1/4 字回正，
  * 与居中标题/署名的墨迹中轴对齐；非悬挂做法（clreq：中文出版界主流不悬挂）。
  * highlight（D-043 R1）：名句直达时命中行整行淡朱底标记 */
+/**
+ * 缺字框弱化（D-076 / D-071 遗留项）。
+ *
+ * **为什么**：`□` 是古籍整理的标准学术标记（表示「底本此处残损，无法辨认原字」），
+ * 数据层必须保留（实测 3,431 处，全唐诗补编底本本身就有 1,838）。
+ * 但直接用正文字色渲染，会和真实汉字一样醒目——读者会以为是乱码。
+ *
+ * **做法**：把 `□`/`囗` 渲染成**更淡的颜色**，视觉上退到背景，
+ * 读者一眼能看出「这里有个空缺」而不是「这里有个怪字」。
+ *
+ * 注意：只调颜色，**不替换字符**——保留 `□` 才能如实反映底本状态，
+ * 也便于日后比对更好的底本时定位。
+ */
 @Composable
 private fun PoemLine(line: String, size: Int, highlight: String = "") {
     val tail = line.lastOrNull()
     val shift = with(LocalDensity.current) { (size / 4).sp.toDp() }
     val matched = lineMatches(line, highlight)
-    val text = if (matched) {
-        buildAnnotatedString {
-            append(line)
-            addStyle(
-                SpanStyle(background = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                0,
-                line.length,
-            )
+    val highlightBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+    // 缺字框：淡到接近纸色，但仍可辨（仅作「有处空缺」的视觉提示）
+    val faintColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+    val text = buildAnnotatedString {
+        if (matched) {
+            pushStyle(SpanStyle(background = highlightBg))
         }
-    } else {
-        AnnotatedString(line)
+        line.forEach { ch ->
+            if (ch == '□' || ch == '囗') {
+                pushStyle(SpanStyle(color = faintColor))
+                append(ch)
+                pop()
+            } else {
+                append(ch)
+            }
+        }
+        if (matched) pop()
     }
     Text(
         text = text,

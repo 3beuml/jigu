@@ -213,11 +213,56 @@ def main():
     elif missing:
         print("⚠️ 未指定 --supplement，缺字仍依赖系统兜底")
 
+    # D-077 合规（SIL OFL 1.1 硬要求）：
+    # 霞鹜文楷声明了保留字体名（Reserved Font Name）「霞鹜」「LXGW WenKai」，
+    # OFL 规定**修改版不得使用保留名**。子集化属「Modified Version」，
+    # 因此这里把字体名表改成「汲古文楷 / Jigu WenKai」，避免违规。
+    # 参考：https://scripts.sil.org/OFL （OFL §3 保留字体名条款）
+    rename_font_ofl(font)
+
     out = REPO / "app/src/main/res/font/wenkai_regular.ttf"
     out.parent.mkdir(parents=True, exist_ok=True)
     font.save(str(out), reorderTables=False)
     print(f"子集字体 -> {out} ({out.stat().st_size/1e6:.1f}MB)")
     return 0
+
+
+def rename_font_ofl(font) -> None:
+    """把子集字体的名称表改为非保留名（OFL §3 合规）。
+
+    nameID 含义：1=家族名 2=子族名 3=唯一标识 4=全名 6=PostScript 名
+                 16=排版家族名 17=排版子族名
+    保留名「霞鹜」「LXGW WenKai」一律不用；改为「Jigu WenKai / 汲古文楷」。
+    """
+    from fontTools.ttLib import newTable
+
+    NEW_FAMILY = "Jigu WenKai"
+    NEW_FULL = "Jigu WenKai"
+    NEW_PS = "JiguWenKai-Regular"
+    NEW_SUBFAMILY = "Regular"
+
+    name_table = font["name"]
+    # 先记录旧的唯一标识（nameID 3），避免与其他已装字体冲突
+    records = []
+    for name_id, value in (
+        (1, NEW_FAMILY),
+        (2, NEW_SUBFAMILY),
+        (3, f"{NEW_FULL};Jigu-Subset"),
+        (4, NEW_FULL),
+        (6, NEW_PS),
+        (16, NEW_FAMILY),
+        (17, NEW_SUBFAMILY),
+    ):
+        records.append((name_id, value))
+
+    # 清掉旧的 1/2/3/4/6/16/17 记录，保留版权/许可（0/7/8/9/11/12/13/14 不动）
+    KEEP_IDS = {0, 7, 8, 9, 10, 11, 12, 13, 14, 5}
+    name_table.names = [n for n in name_table.names if n.nameID in KEEP_IDS]
+
+    for name_id, value in records:
+        name_table.setName(value, name_id, 3, 1, 0x409)   # Windows Unicode BMP English
+        name_table.setName(value, name_id, 1, 0, 0)       # Mac Roman
+    print(f"字体名已改为 {NEW_FAMILY}（OFL §3：不使用保留名 LXGW）")
 
 
 if __name__ == "__main__":

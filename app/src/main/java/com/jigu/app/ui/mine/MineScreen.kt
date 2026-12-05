@@ -14,15 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row as LayoutRow
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -71,6 +64,8 @@ fun MineScreen(
     var pushHour by remember { mutableIntStateOf(JiguSettings.pushHour(context)) }
     var pushMinute by remember { mutableIntStateOf(JiguSettings.pushMinute(context)) }
     var showTimePicker by remember { mutableStateOf(false) }
+    // D-077：OFL 要求分发时附许可全文 → 独立弹窗展示
+    var showLicenses by remember { mutableStateOf(false) }
     // 今日诗偏好（D-030）：题材多选，pick 时优选偏好题材池
     var allThemes by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var preferred by remember { mutableStateOf(JiguSettings.preferredThemes(context)) }
@@ -287,14 +282,33 @@ fun MineScreen(
         }
         Spacer(Modifier.height(24.dp))
 
-        Info("数据来源", "chinese-poetry（MIT）· cnlunar（MIT）· 霞鹜文楷（OFL）")
+        Info("数据来源", "chinese-poetry（MIT）· cnlunar（MIT）· 殆知阁（公版古籍）")
         Spacer(Modifier.height(8.dp))
-        Info("字体", "霞鹜文楷子集（OFL）+ Jigmo 补生僻字（MIT）+ 系统衬线兜底")
+        // D-077 合规修正（字体调研发现）：
+        //   ① Jigmo 实为 CC0（原误标 MIT）
+        //   ② 文楷是 SIL OFL 1.1 的**保留名**字体，子集化后必须声明「非官方修改版」
+        Info("字体", "霞鹜文楷子集（SIL OFL 1.1，非官方修改版）· Jigmo 补生僻字（CC0）· 系统衬线兜底")
         Spacer(Modifier.height(8.dp))
-        Info("许可", "代码 Apache-2.0；各来源署名见上方与数据包 meta")
+        Info("许可", "代码 Apache-2.0；字体许可全文见「开源许可」")
+        Spacer(Modifier.height(8.dp))
+        // OFL 要求分发时附许可全文 —— 单独入口展示
+        TextButton(
+            onClick = { showLicenses = true },
+            modifier = Modifier.padding(horizontal = 0.dp),
+        ) {
+            Text(
+                text = "开源许可（字体与数据）",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Info("隐私", "默认全离线不收集数据；唯一联网例外 = 你主动填写天气城市（只请求天气）")
         Spacer(Modifier.height(com.jigu.app.DOCK_CLEARANCE))
+    }
+
+    if (showLicenses) {
+        LicensesDialog(onDismiss = { showLicenses = false })
     }
 
     if (showTimePicker) {
@@ -399,4 +413,82 @@ private fun ToggleRow(title: String, note: String, checked: Boolean, onChecked: 
         )
     }
     Spacer(Modifier.height(14.dp))
+}
+
+/**
+ * 开源许可展示（D-077 / 字体调研合规要求）。
+ *
+ * **为什么必须有**：SIL OFL 1.1 要求「分发字体（含修改版/子集）时必须附许可全文」。
+ * 本项目把霞鹜文楷子集化后打进 APK，属 OFL 意义上的「Modified Version」，
+ * 因此必须在 App 内可查看许可原文 —— 这是硬性法律要求，不是可选项。
+ *
+ * 同时此处修正了调研发现的 3 处合规瑕疵：
+ *   ① Jigmo 实为 CC0（原误标 MIT）
+ *   ② 文楷是 OFL **保留名**字体 → 子集须声明「非官方修改版」，且不得用原名发布
+ *   ③ 原项目把 OFL 文本标为「见磁盘」但未随包 → 现改为 App 内可查
+ */
+@Composable
+private fun LicensesDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        },
+        title = { Text("开源许可") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LicenseBlock(
+                    title = "霞鹜文楷（LXGW WenKai）",
+                    body = "SIL Open Font License 1.1\n\n" +
+                        "Copyright (c) 2021, LXGW\n\n" +
+                        "本 App 使用的是**按古籍语料裁剪的子集**，属 OFL 定义的 Modified Version，" +
+                        "非霞鹜项目官方发布版本。" +
+                        "保留字体名（Reserved Font Name）「霞鹜」「LXGW」不用于本修改版。\n\n" +
+                        "许可全文：https://scripts.sil.org/OFL",
+                )
+                LicenseBlock(
+                    title = "Jigmo（生僻字补充）",
+                    body = "CC0 1.0 Universal（公有领域贡献）\n\n" +
+                        "作者：Kawabata Taichi\n" +
+                        "用途：补充 Ext-B 及以上的 CJK 生僻字形，避免显示为豆腐块。\n\n" +
+                        "许可全文：https://creativecommons.org/publicdomain/zero/1.0/",
+                )
+                LicenseBlock(
+                    title = "数据来源",
+                    body = "chinese-poetry（MIT License）\n" +
+                        "cnlunar（MIT License，农历/节气计算）\n" +
+                        "殆知阁古代文献（daizhigev20，公版古籍）\n" +
+                        "维基文库（公版 PD-old，庄子/世说新语等）\n\n" +
+                        "古籍原文均为公有领域作品；整理/标点层的权利主张见各来源说明。",
+                )
+                LicenseBlock(
+                    title = "汲古本体",
+                    body = "Apache License 2.0\n\n" +
+                        "https://github.com/3beuml/jigu",
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun LicenseBlock(title: String, body: String) {
+    Column {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
