@@ -60,6 +60,7 @@ import com.jigu.app.ui.theme.PoemBodySmallStyle
 import com.jigu.app.ui.theme.PoemTitleStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.jigu.app.ui.common.EmptyState
 
 /** 分栏（D-030）：诗词 / 古文两个顶层 tab 各有专属维度 */
 enum class LibrarySection { POETRY, PROSE }
@@ -221,11 +222,10 @@ fun LibraryScreen(
                 }
                 if (results.isEmpty() && resAuthors.isEmpty() && resFamous.isEmpty()) {
                     item {
-                        Text(
-                            text = "无结果",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 32.dp),
+                        // D-073：只显示「无结果」太冷漠 → 朱印空态 + 具体建议
+                        EmptyState(
+                            title = "没有找到「${query.trim()}」",
+                            hint = "试试诗句片段、诗人名，或换个写法（如「月落乌啼」）",
                         )
                     }
                 }

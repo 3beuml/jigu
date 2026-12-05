@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import com.jigu.app.ui.theme.PoemTitleStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.jigu.app.ui.common.EmptyState
 
 /** 朝代固定顺序与纪年（时间轴展示用；数据里没有的朝代不显示） */
 val ERA_ORDER = listOf("先秦", "汉", "魏晋", "南北朝", "隋", "唐", "五代", "宋", "元", "明", "清")
@@ -450,11 +451,10 @@ fun FollowsScreen(onBack: () -> Unit, onOpenAuthor: (Int) -> Unit) {
     }
     BrowseScaffold(title = "关注的诗人", subtitle = "${authors.size} 位", onBack = onBack) {
         if (authors.isEmpty()) {
-            Text(
-                "还没有关注的诗人。\n在诗人主页点「关注」，他就会出现在这里。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(20.dp),
+            // D-073：裸文字 → 朱印空态
+            EmptyState(
+                title = "还没有关注的诗人",
+                hint = "在诗人主页点「关注」，他就会出现在这里",
             )
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
@@ -800,12 +800,15 @@ fun FamousLinesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                 }
                 if (filtered.isEmpty()) {
                     item {
-                        Text(
-                            if (filter == "已收藏") "还没有收藏名句——点心形即可收藏" else "无",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(20.dp),
-                        )
+                        // D-073：裸文字（且「无」字过于冷漠）→ 朱印空态
+                        if (filter == "已收藏") {
+                            EmptyState(
+                                title = "还没有收藏的名句",
+                                hint = "点句旁的「心」即可收藏",
+                            )
+                        } else {
+                            EmptyState(title = "这里还没有名句")
+                        }
                     }
                 }
             }

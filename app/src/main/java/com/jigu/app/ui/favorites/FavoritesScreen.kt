@@ -35,6 +35,7 @@ import com.jigu.app.ui.theme.PoemBodySmallStyle
 import com.jigu.app.ui.theme.PoemTitleStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.jigu.app.ui.common.EmptyState
 
 /** 收藏列表：我的页入口进来，点 X 移除收藏。
  *  D-049：导出/导入备份入口已下线（用户拍板，收藏页只留浏览与取消收藏）。 */
@@ -109,11 +110,10 @@ fun FavoritesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
             }
             if (poems.isEmpty()) {
                 item {
-                    Text(
-                        text = "还没有收藏。今日页点「收藏」试试。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 32.dp, start = 20.dp),
+                    // D-073：裸文字 → 朱印空态（复用分享卡视觉语言）
+                    EmptyState(
+                        title = "还没有收藏的诗",
+                        hint = "在今日页或任意诗篇点「收藏」，它就会留在这里",
                     )
                 }
             }
