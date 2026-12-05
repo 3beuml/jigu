@@ -138,16 +138,57 @@ val JiguTypography = Typography(
 
 // 宣纸与墨（D-004 素雅主调），主色随节气换传统色（D-004 节气换肤），印章朱红保持品牌不变
 private val XuanPaper = Color(0xFFF7F3EA)
-private val XuanPaperDim = Color(0xFFEFE9DC)
+/**
+ * 卡片色（D-074 / 配色调研 S1）：从宣纸向墨压 8%。
+ *
+ * **为什么改**：旧值 `#EFE9DC` 对底 ΔE00 仅 **2.72**，低于「浮出」阈值 4.0——
+ * 卡片几乎与底同色，层次靠不住（用户感知不到「这是一张卡」）。
+ * 新值 ΔE00 **4.74** ✔，色相仍在黄褐族（C=9.1），**不引入新色相**——
+ * 这就是「随类赋彩」的工程版：不新造色，只调明度。
+ */
+private val XuanPaperDim = Color(0xFFEAE3D2)
 private val Ink = Color(0xFF23211C)
 private val InkSoft = Color(0xFF5C574C)
+/**
+ * 正文浓墨（D-074）：墨向白 9%，11.06:1。
+ *
+ * **为什么新增**：焦墨 `#23211C` 对纸 14.52:1 偏高，长文阅读 10~12.5 更舒适
+ * （对比度过高会加剧视觉疲劳）。标题保留焦墨（需要力度），正文用这一级。
+ */
+private val InkBody = Color(0xFF373530)
 private val Cinnabar = Color(0xFF9E2F26)
 private val OnCinnabar = Color(0xFFFFF6F2)
 
+/**
+ * 淡界 / 强界（D-074）：墨分五色 → 两级边框。
+ *
+ * **为什么拆两级**：旧单一 outline `#C6BEAC` 对纸只有 **1.67:1**，低于 WCAG 3:1——
+ * 只能做装饰线，**不能做输入框/分隔等功能线**（用户看不清「这里可以输入」）。
+ * - outlineVariant `#DBD2BD`：装饰线（仅需可辨，关门/卡片描边）
+ * - outline `#8E8168`：功能线（3.45:1 ✔，输入框/选中态/必要性分隔）
+ */
+private val OutlineDeco = Color(0xFFDBD2BD)
+private val OutlineFunc = Color(0xFF8E8168)
+
 private val NightGround = Color(0xFF16140F)
-private val NightSurface = Color(0xFF201D16)
+/**
+ * 夜间卡片（D-074 / S4）：夜底向白 5.5%。
+ * 旧值 `#201D16` ΔE00 仅 3.38，同样浮不出；新值 **4.86** ✔。
+ */
+private val NightSurface = Color(0xFF242017)
 private val NightInk = Color(0xFFE9E2D2)
-private val NightInkSoft = Color(0xFFA69E8C)
+/**
+ * 夜间正文（D-074）：压暗 11%，11.15:1。
+ * 旧 `#E9E2D2` 14.26:1 过亮，夜读刺眼。
+ */
+private val NightInkBody = Color(0xFFCFC9BB)
+/** 夜间次文字（D-074）：旧 `#A69E8C` 仅 6.92，提一档到 8.06:1。 */
+private val NightInkSoft = Color(0xFFB3AB99)
+/** 夜间强界（D-074）：旧 `#4E4A3E` 仅 2.08:1，新值 3.10:1 ✔ */
+private val NightOutlineFunc = Color(0xFF6B6354)
+/** 夜间强调（D-074）：玉红 `#C04851` 混白 28%——保品牌血统、进 6.04:1 舒适区。
+ *  为什么不直接桃红 `#F47983`：夜底 6.93 但偏「荧光」（V=96/S=50），刺眼。 */
+private val NightAccent = Color(0xFFD27B82)
 
 private val LightScheme = lightColorScheme(
     primary = Cinnabar,
@@ -158,19 +199,21 @@ private val LightScheme = lightColorScheme(
     onSurface = Ink,
     surfaceVariant = XuanPaperDim,
     onSurfaceVariant = InkSoft,
-    outline = Color(0xFFC6BEAC),
+    outline = OutlineFunc,
+    outlineVariant = OutlineDeco,
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Cinnabar,
+    primary = NightAccent,
     onPrimary = Color(0xFF2A1310),
     background = NightGround,
     onBackground = NightInk,
     surface = NightSurface,
-    onSurface = NightInk,
+    onSurface = NightInkBody,
     surfaceVariant = NightSurface,
     onSurfaceVariant = NightInkSoft,
-    outline = Color(0xFF4E4A3E),
+    outline = NightOutlineFunc,
+    outlineVariant = Color(0xFF2C2620),
 )
 
 /** 节气 -> (亮色主色, 暗色主色)，两节气一组共十二组，皆为低饱和传统色。
@@ -243,4 +286,30 @@ fun JiguTheme(
 private fun Color.luminance(): Float {
     fun lin(c: Float) = if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
     return 0.2126f * lin(red) + 0.7152f * lin(green) + 0.0722f * lin(blue)
+}
+
+/**
+ * 墨分五色 → UI 五级墨阶（D-074 / 配色调研 §1.4）。
+ *
+ * **为什么需要**：调研发现代码里有 **30 处零散 `alpha`**（`.copy(alpha = 0.55f)` 之类），
+ * 各自拍脑袋定浓淡，既不统一也会叠在不同底上失控。张彦远「运墨而五色具」——
+ * 层次应该用**明度**做，且五级要成体系。
+ *
+ * 用法：正文用 [InkLevels.Body] 或 [InkLevels.BodyDark]，
+ * 而不是继续写 `color.copy(alpha = 0.6f)`。
+ */
+object InkLevels {
+    /** 亮色五级（焦墨 → 淡墨），对宣纸对比度依次 14.52 / 11.06 / 6.49 / 3.9 / 2.2 */
+    val Heading = Color(0xFF23211C)   // 焦：标题、名句
+    val Body = Color(0xFF373530)      // 浓：正文（11.06:1，长文护眼）
+    val Secondary = Color(0xFF5C574C) // 重：次文字、署名
+    val Tertiary = Color(0xFF8A8881)  // 淡：辅助信息、时间戳
+    val Faint = Color(0xFFC0BCB5)     // 清：占位符、禁用态
+
+    /** 暗色五级（月白 → 淡墨），对夜底对比度依次 14.26 / 11.15 / 8.06 / 5.2 / 2.8 */
+    val HeadingDark = Color(0xFFE9E2D2)
+    val BodyDark = Color(0xFFCFC9BB)
+    val SecondaryDark = Color(0xFFB3AB99)
+    val TertiaryDark = Color(0xFF8A857A)
+    val FaintDark = Color(0xFF5C5950)
 }
