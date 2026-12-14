@@ -119,6 +119,43 @@ object PoemOfDay {
                     return Result(p, curTerm, "你关注的诗人")
                 }
         }
+        // ===================================================================
+        // D-080 三档池（用户 2026-12-14：个性化 + 名篇 + 多样性）
+        // ===================================================================
+        // 诊断依据：旧池 7,006 首里汉魏占 78%（南朝梁 1566/晋 1006），
+        // 唐诗仅 5.6%、宋词 4.1% —— 随机 10 天有 8 天看到汉魏冷门诗。
+        // 三档按「日期决定档位」轮转，长期比例稳定，且同日可复现：
+        //   名篇档 40%（0,1,2,3）  权威选本 632 + 名句 379 → 并集 947，唐 44%/宋 33%
+        //   情境档 40%（4,5,6,7）  题材偏好/心情/状态/关注/节气（个性化主力）
+        //   探索档 20%（8,9）      全库按朝代分层，每层 ≤60 首（多样性，拉平汉魏失衡）
+        val slot = Math.floorMod(today.toEpochDay(), 10L)
+        val tier = when {
+            slot < 4 -> Tier.ANTHOLOGY
+            slot < 8 -> Tier.CONTEXT
+            else -> Tier.EXPLORE
+        }
+        when (tier) {
+            Tier.ANTHOLOGY -> {
+                val p = db.anthologyThemeAtOffset(slot.toInt() + today.toEpochDay().toInt(), themes)
+                if (p != null) {
+                    val why = when {
+                        themes.isNotEmpty() -> "名篇·按你的偏好"
+                        curTerm != null -> "$curTerm·名篇"
+                        else -> "名篇"
+                    }
+                    return Result(p, curTerm, why)
+                }
+            }
+            Tier.EXPLORE -> {
+                val p = db.exploreAtOffset(today.toEpochDay().toInt())
+                if (p != null) {
+                    return Result(p, curTerm, "偶遇")
+                }
+            }
+            Tier.CONTEXT -> {
+                // 情境档下方继续走原有的偏好/全池逻辑（保持既有行为）
+            }
+        }
         val poem = atOffset(absIndex(today, n)) ?: return null
         val why = when {
             themes.isNotEmpty() -> "按你的题材偏好"
@@ -128,6 +165,9 @@ object PoemOfDay {
         // 角标仍展示当前所在节气，让普通日子也有时序感
         return Result(poem, curTerm, why)
     }
+
+    /** D-080 三档池 */
+    enum class Tier { ANTHOLOGY, CONTEXT, EXPLORE }
 
     private fun absIndex(date: LocalDate, size: Int): Int =
         ((date.toEpochDay() % size + size) % size).toInt()

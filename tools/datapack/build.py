@@ -36,8 +36,8 @@ T2S = OpenCC("t2s")
 
 REPO = Path(__file__).resolve().parents[2]
 
-SCHEMA_VERSION = 9  # +1: annotations 赏析层表（D-066：出处标注 + 公版评点）
-DATA_VERSION = 42  # +1: 尾部挂人名清理（D-076：16 条，整篇合并后扫）
+SCHEMA_VERSION = 10  # +1: anthology 列（D-079 权威选本标记，供名篇池）
+DATA_VERSION = 43  # +1: 名篇标记（D-079：唐诗三百首 358 + 宋词三百首 280）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -70,6 +70,10 @@ CREATE TABLE poems(
   hash       TEXT NOT NULL,
   source_id  TEXT NOT NULL DEFAULT '',
   popularity INTEGER NOT NULL DEFAULT 0,
+  -- D-079 权威选本标记：逗号分隔的选本名（如「唐诗三百首」「宋词三百首」）。
+  -- 今日推送「名篇池」的骨干来源——此前选本诗已在库但合并进大分类、无独立标记，
+  -- 导致日推池选不到（李白杜甫苏轼全不出现）。
+  anthology TEXT NOT NULL DEFAULT '',
   UNIQUE(category, hash)
   -- 瘦身（SCHEMA 7，遗留清单"APK 瘦身"）：body 列已删——正文 = paragraphs 逐行
   -- 按换行符拼接的完全冗余存储（Kotlin 侧 Poem.body 由 paragraphs 还原，UI 零改动）；
@@ -1805,6 +1809,58 @@ def fill_annotations(conn):
           + (f" / 丢弃现代赏析 {dropped}" if dropped else "") + "）")
 
 
+def fill_anthology(conn):
+    """回填权威选本标记（D-079）。
+
+    **为什么这么做**：今日推送池实测只 6,113 首（汉魏占 89%），
+    李白/杜甫/苏轼/辛弃疾完全不在池里。但实测发现——
+    **唐诗三百首 366 首、宋词三百首 280 首本来就在库**（it_tang300 / it_songci300 装入
+    tang_poem / ci 大分类），只是**没有独立标记**，日推池按 category 选就选不到。
+
+    所以不是缺数据，是缺标记。本以为要抓维基文库，实测正文 hash 匹配率 97.8%/100%，
+    直接用本地数据打标即可（也避开维基 TLS 不可访问的问题）。
+
+    打标方式：读 corpus/anthology_marks.json（{正文hash: [选本名]}），
+    对每条诗算同样的 hash 后 UPDATE。hash 口径必须与 build_anthology_marks.py 一致。
+    """
+    marks_path = REPO / "tools/datapack/corpus/anthology_marks.json"
+    if not marks_path.exists():
+        print("  ⚠️ anthology_marks.json 缺失，名篇池将为空")
+        print("     生成：python tools/datapack/build_anthology_marks.py")
+        return
+    marks = load_json(marks_path)["marks"]
+    print(f"  名篇标记: {len(marks):,} 条待回填")
+
+    # 与 build_anthology_marks.py 的 body_hash 同口径：norm_key(拼接正文)
+    def _hash(paras: list) -> str:
+        return hashlib.md5(norm_key("".join(paras)).encode("utf-8")).hexdigest()
+
+    rows = []
+    hit = 0
+    for pid, pj in conn.execute("SELECT id, paragraphs FROM poems"):
+        try:
+            paras = json.loads(pj)
+        except Exception:
+            continue
+        h = _hash(paras)
+        names = marks.get(h)
+        if names:
+            rows.append((",".join(names), pid))
+            hit += 1
+    if rows:
+        conn.executemany("UPDATE poems SET anthology = ? WHERE id = ?", rows)
+        conn.commit()
+    # 统计各选本命中
+    from collections import Counter
+    cnt = Counter()
+    for names, _ in rows:
+        for n in names.split(","):
+            cnt[n] += 1
+    for name, n in cnt.most_common():
+        print(f"    {name}: {n} 首")
+    print(f"  名篇标记回填完成: {hit:,} 首")
+
+
 def fill_famous_lines(conn):
     n = 0
     # 第一轮：手写种子（优先；line=sentence anchor）
@@ -2221,6 +2277,7 @@ def build(db_path: Path, dataset: Path, label: str, full: bool, fts: bool = True
         fill_popularity(db.conn, dataset)
         smooth_grouped_popularity(db.conn)  # 必须在名气回填之后（热度为 0 时无组可合）
     fill_famous_lines(db.conn)
+    fill_anthology(db.conn)   # D-079 名篇标记（必须早于 annotate？不依赖，放此即可）
     annotate(db.conn)
     fill_annotations(db.conn)
     print(f"  [{label}] 意象打标 + 节气节日配诗完成（{time.time()-t0:.0f}s）："
@@ -2286,6 +2343,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 

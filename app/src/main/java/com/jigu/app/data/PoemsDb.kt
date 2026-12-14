@@ -487,6 +487,19 @@ class PoemsDb private constructor(context: Context) {
     fun curatedThemeAtOffset(offset: Int, themes: List<String>): Poem? =
         curatedDao.curatedThemeAtOffset(offset, themes)
 
+    // ---------- D-080 三档池（名篇 / 探索）----------
+
+    fun anthologyCount(): Int = curatedDao.anthologyCount()
+
+    fun anthologyAtOffset(offset: Int): Poem? = curatedDao.anthologyAtOffset(offset)
+
+    fun anthologyThemeAtOffset(offset: Int, themes: List<String>): Poem? =
+        curatedDao.anthologyThemeAtOffset(offset, themes)
+
+    fun exploreCount(): Int = curatedDao.exploreCount()
+
+    fun exploreAtOffset(offset: Int): Poem? = curatedDao.exploreAtOffset(offset)
+
     // ---------- 作品查询（D-064 已拆至 dao/PoemDao.kt，此处仅门面委托）----------
 
     fun poemById(id: Int): Poem? = poemDao.poemById(id)
