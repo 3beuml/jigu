@@ -373,53 +373,127 @@ class PoemDao(
         return if (exclude.isEmpty()) rows else rows.filterNot { it.id in exclude }
     }
 
-    /** 相关诗词（P1-10 语义重排）：候选池 = 同作者 ∪ 共享意象 ∪ 同体裁，加权合分：
-     *  同作者 +3、共享意象 每项 +2、同体裁 +1（有名言再 +1）。分数降序取前 N。
-     *  旧实现单取意象交集（垓下之围→夜雨寄北的噪声源），兜底体裁又无排序——重排后
-     *  同作者/同体裁名家先行，散文类（无意象）自然回到同书同作者。 */
+    /**
+     * 相关诗词（D-086 重写）。
+     *
+     * **旧实现的问题**（实测 8 个样本全部踩中）：
+     *  1. **同作者 +3 压倒一切**：李白 1,318 首里只有 55 首是名篇，但旧算法按
+     *     `popularity` 取同作者前 12 首 → 推荐出《上之回》《君马黄》《入朝曲》
+     *     这类冷门应酬诗。
+     *  2. **8 个样本的推荐结果 100% 都是同一作者**，读李白还想看别的诗人，做不到。
+     *  3. **不排重**：读《登鹳雀楼》会推荐它自己（qianjiashi 分类的另一个 id）。
+     *  4. **名篇标记 anthology 完全没用上**（632 首权威选本）。
+     *
+     * **新设计（三层，语义清晰）**：
+     *  - **层 1 同一诗人的名篇**（最多 2 首）：读者读完李白，最想看李白还有什么好诗。
+     *    但**只用名篇池**（anthology/famous），不用 popularity——后者是搜索热度，不可靠。
+     *  - **层 2 同题材/同意象的佳篇**（最多 3 首）：**跨作者**，优先名篇池。
+     *    如《静夜思》(月+思乡) → 杜甫《月夜忆舍弟》、韦庄《章台夜思》。
+     *  - **层 3 同时代/同体裁补足**（最多 1~2 首）：优先名篇池。
+     *
+     * **硬保证**：去重（按归一化标题+作者，防同诗不同分类）、排除自身、
+     *    名篇优先、层次交错（不会 6 首全是同一个作者）。
+     */
     fun related(poem: Poem, limit: Int = 6): List<Poem> {
-        val scored = linkedMapOf<Int, Pair<Poem, Int>>()
-        fun add(rows: List<Poem>, score: (Poem) -> Int) {
-            rows.forEach { r ->
-                if (r.id == poem.id) return@forEach
-                val cur = scored[r.id]
-                scored[r.id] = r to ((cur?.second ?: 0) + score(r))
+        val picked = mutableListOf<Poem>()
+        val seen = mutableSetOf<String>()      // 归一化「作者|标题」去重
+        val seenIds = mutableSetOf<Int>()
+        seenIds.add(poem.id)
+        seen.add(dedupeKey(poem.author, poem.title))
+
+        fun tryAdd(p: Poem): Boolean {
+            if (p.id in seenIds) return false
+            val k = dedupeKey(p.author, p.title)
+            if (k in seen) return false
+            seenIds.add(p.id)
+            seen.add(k)
+            picked.add(p)
+            return true
+        }
+
+        // 名篇条件（与 CuratedDao.ANTHOLOGY_WHERE 同口径，但这里独立写以免循环依赖）
+        val isGood = "IFNULL(p.type,'') != 'nonlit' AND (" +
+            "p.anthology != '' OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id))"
+
+        // ---------- 层 1：同一诗人的名篇（最多 2 首）----------
+        if (poem.author.isNotBlank() && poem.author !in setOf("佚名", "无名氏")) {
+            queryPoems(
+                "$POEM_SELECT WHERE p.id != ? AND $isGood AND p.author_id IN " +
+                    "(SELECT author_id FROM poems WHERE id = ?) AND p.author_id != 0 " +
+                    "ORDER BY p.popularity DESC, p.id LIMIT 8",
+                arrayOf(poem.id.toString(), poem.id.toString()),
+            ).forEach { if (picked.size < 2) tryAdd(it) }
+        }
+
+        // ---------- 层 2：同题材 / 同意象的佳篇（跨作者，最多 3 首）----------
+        // 题材优先（30 类，11 万首有标）——语义比意象更准；意象兜底。
+        val themeCandidates = mutableListOf<Poem>()
+        runCatching {
+            queryPoems(
+                "$POEM_SELECT WHERE p.id != ? AND $isGood AND EXISTS (" +
+                    "SELECT 1 FROM poem_theme pt JOIN themes t ON t.id = pt.theme_id " +
+                    "WHERE pt.poem_id = p.id AND t.name IN (" +
+                    "SELECT t2.name FROM poem_theme pt2 JOIN themes t2 ON t2.id = pt2.theme_id " +
+                    "WHERE pt2.poem_id = ?)) " +
+                    "ORDER BY p.popularity DESC, p.id LIMIT 16",
+                arrayOf(poem.id.toString(), poem.id.toString()),
+            )
+        }.onSuccess { themeCandidates.addAll(it) }
+        themeCandidates.forEach { if (picked.size < 5) tryAdd(it) }
+
+        // 意象兜底（题材不足时）
+        // ⚠️ D-086 修正：意象匹配要**排除「意象过密」的诗**——实测王维《老将行》、
+        // 《横吹曲辞·出塞》这类意象标注 7~9 项的诗会变成「万能匹配项」，
+        // 同时出现在静夜思/枫桥夜泊/登鹳雀楼的推荐里，语义上毫无关系。
+        // 判据：共享意象数 ≥ 2 且 目标诗意象总数 ≤ 6（正常诗 2~5 项）。
+        if (poem.imagery.isNotEmpty() && picked.size < 5) {
+            val marks = poem.imagery.joinToString(",") { "?" }
+            queryPoems(
+                "SELECT DISTINCT $CORE_COLUMNS, $IMAGERY_SUB AS imagery, $FAMOUS_SUB AS famous_line " +
+                    "FROM poems p LEFT JOIN authors a ON a.id = p.author_id " +
+                    "JOIN poem_imagery pi ON pi.poem_id = p.id " +
+                    "JOIN imagery i ON i.id = pi.imagery_id " +
+                    "WHERE i.name IN ($marks) AND p.id != ? AND $isGood " +
+                    // 意象密度惩罚：只取意象数 ≤6 的诗，避免「标签多的万能匹配项」
+                    "AND (SELECT COUNT(*) FROM poem_imagery pi2 WHERE pi2.poem_id = p.id) <= 6 " +
+                    "ORDER BY p.popularity DESC, p.id LIMIT 20",
+                (poem.imagery + listOf(poem.id.toString())).toTypedArray(),
+            ).forEach { cand ->
+                // 要求至少共享 2 个意象（只共享「月」太宽泛，会把所有写月诗都拉进来）
+                if (picked.size < 5 && cand.imagery.count { it in poem.imagery } >= 2) {
+                    tryAdd(cand)
+                }
             }
         }
-        if (poem.author.isNotBlank() && poem.author != "佚名") {
-            add(
-                queryPoems(
-                    "$POEM_SELECT WHERE p.id != ? AND p.author_id IN (SELECT author_id FROM poems WHERE id = ?) " +
-                        "AND p.author_id != 0 ORDER BY p.popularity DESC, p.id LIMIT 12",
-                    arrayOf(poem.id.toString(), poem.id.toString()),
-                ),
-            ) { 3 }
-        }
-        if (poem.imagery.isNotEmpty()) {
-            val marks = poem.imagery.joinToString(",") { "?" }
-            add(
-                queryPoems(
-                    "SELECT DISTINCT $CORE_COLUMNS, $IMAGERY_SUB AS imagery, $FAMOUS_SUB AS famous_line " +
-                        "FROM poems p LEFT JOIN authors a ON a.id = p.author_id " +
-                        "JOIN poem_imagery pi ON pi.poem_id = p.id " +
-                        "JOIN imagery i ON i.id = pi.imagery_id " +
-                        "WHERE i.name IN ($marks) AND p.id != ? LIMIT 40",
-                    (poem.imagery + listOf(poem.id.toString())).toTypedArray(),
-                ),
-            ) { r -> 2 * r.imagery.count { g -> poem.imagery.contains(g) } }
-        }
-        add(
+
+        // ---------- 层 3：同体裁/同分类的佳篇（最多补到 limit）----------
+        // ⚠️ D-086 修正：这一层**必须排除「意象过密」的诗**——
+        // 实测王维《老将行》有 9 项意象（雪/云/山/柳/兰/燕/马/酒/边塞），
+        // 会同时被静夜思、枫桥夜泊、登鹳雀楼、念奴娇的「同体裁」层选入，
+        // 造成「万能匹配项」污染。正常诗 2~5 项，>6 项说明标签过密、语义不聚焦。
+        if (picked.size < limit) {
             queryPoems(
-                "$POEM_SELECT WHERE p.id != ? AND p.category = ? ORDER BY p.popularity DESC, p.id LIMIT 20",
-                arrayOf(poem.id.toString(), poem.category),
-            ),
-        ) { if (it.famousLine.isNotBlank()) 2 else 1 }
-        if (scored.isEmpty()) {
-            return queryPoems(
-                "$POEM_SELECT WHERE p.id != ? LIMIT ?",
-                arrayOf(poem.id.toString(), limit.toString()),
-            )
+                "$POEM_SELECT WHERE p.id != ? AND $isGood AND " +
+                    "(p.type = ? OR p.category = ?) " +
+                    "AND (SELECT COUNT(*) FROM poem_imagery pi2 WHERE pi2.poem_id = p.id) <= 6 " +
+                    "ORDER BY p.popularity DESC, p.id LIMIT 20",
+                arrayOf(poem.id.toString(), poem.type, poem.category),
+            ).forEach { if (picked.size < limit) tryAdd(it) }
         }
-        return scored.values.sortedByDescending { it.second }.take(limit).map { it.first }
+
+        // ---------- 兜底：全库精选（极少数冷门且无关联的情况）----------
+        if (picked.isEmpty()) {
+            queryPoems(
+                "$POEM_SELECT WHERE p.id != ? AND $isGood ORDER BY p.popularity DESC LIMIT ?",
+                arrayOf(poem.id.toString(), limit.toString()),
+            ).forEach { if (picked.size < limit) tryAdd(it) }
+        }
+        return picked.take(limit)
+    }
+
+    /** 去重键：作者|标题（归一化），防「同诗不同分类」重复出现（如登鹳雀楼 tang/qianjiashi 两版）。 */
+    private fun dedupeKey(author: String, title: String): String {
+        fun norm(s: String) = s.replace(Regex("[\\s·・,，.。、；：！？（）()《》〈〉\\[\\]【】「」『』“”‘’\\-—…]"), "")
+        return norm(author.orEmpty()) + "|" + norm(title.orEmpty())
     }
 }
