@@ -416,26 +416,35 @@ class PoemDao(
             "p.anthology != '' OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id))"
 
         // ---------- 层 1：同一诗人的名篇（最多 2 首）----------
+        // ⚠️ D-086a：排序不用 popularity（搜索热度不可靠，6,911 首卡上限）；
+        // 且**收紧到 anthology 名篇**——实测只要求 $isGood 时名篇占比仅 40%
+        // （因为名句仅 379 条，覆盖不到大多数名篇）。
         if (poem.author.isNotBlank() && poem.author !in setOf("佚名", "无名氏")) {
             queryPoems(
-                "$POEM_SELECT WHERE p.id != ? AND $isGood AND p.author_id IN " +
+                "$POEM_SELECT WHERE p.id != ? AND p.anthology != '' " +
+                    "AND IFNULL(p.type,'') != 'nonlit' AND p.author_id IN " +
                     "(SELECT author_id FROM poems WHERE id = ?) AND p.author_id != 0 " +
-                    "ORDER BY p.popularity DESC, p.id LIMIT 8",
+                    "ORDER BY ($FAMOUS_SUB IS NULL), (p.id * 2654435761) % 1000000 LIMIT 8",
                 arrayOf(poem.id.toString(), poem.id.toString()),
             ).forEach { if (picked.size < 2) tryAdd(it) }
         }
 
-        // ---------- 层 2：同题材 / 同意象的佳篇（跨作者，最多 3 首）----------
-        // 题材优先（30 类，11 万首有标）——语义比意象更准；意象兜底。
+        // ---------- 层 2：同题材的佳篇（跨作者，最多 3 首）----------
+        // ⚠️ D-086a 修正：这一层实测名篇占比只有 17%（L1 40% / L2b 100%），
+        // 因为它只要求 `$isGood`（名篇或名句），但名句仅 379 条覆盖不够，
+        // 散列排序会筛出大量「有名句但不是名篇」的次一级作品。
+        // → 收紧为**只选题材匹配的名篇**（anthology 标记 632 首），名句不再单独放宽。
         val themeCandidates = mutableListOf<Poem>()
         runCatching {
             queryPoems(
-                "$POEM_SELECT WHERE p.id != ? AND $isGood AND EXISTS (" +
+                "$POEM_SELECT WHERE p.id != ? AND p.anthology != '' " +
+                    "AND IFNULL(p.type,'') != 'nonlit' AND EXISTS (" +
                     "SELECT 1 FROM poem_theme pt JOIN themes t ON t.id = pt.theme_id " +
                     "WHERE pt.poem_id = p.id AND t.name IN (" +
                     "SELECT t2.name FROM poem_theme pt2 JOIN themes t2 ON t2.id = pt2.theme_id " +
                     "WHERE pt2.poem_id = ?)) " +
-                    "ORDER BY p.popularity DESC, p.id LIMIT 16",
+                    // 名句优先，其余按稳定散列（不用不可靠的 popularity）
+                    "ORDER BY ($FAMOUS_SUB IS NULL), (p.id * 2654435761) % 1000000 LIMIT 16",
                 arrayOf(poem.id.toString(), poem.id.toString()),
             )
         }.onSuccess { themeCandidates.addAll(it) }
@@ -466,17 +475,51 @@ class PoemDao(
             }
         }
 
+        // ---------- 层 2c：意象稀有度修正（D-086a）----------
+        // 实测批量验证发现新的「万能匹配项」：张乔《书边事》在 12 首样本里出现 7 次。
+        // 根因不是意象密度（它只有 5 项），而是**意象太大众**——
+        // 「风」覆盖 13.7 万首、「春」8.3 万首，任何写春秋风楼的诗都能匹配上。
+        // 而 popularity 又是搜索热度（不可靠），三者叠加就锁死在同几首上。
+        //
+        // 修正：优先选**共享意象稀有度高**的候选——用「共享意象的词频倒数和」排序。
+        // 例：共享「边塞」(3.5万) 比 共享「风」(13.7万) 更有区分度。
+        if (poem.imagery.isNotEmpty() && picked.size < limit) {
+            val marks = poem.imagery.joinToString(",") { "?" }
+            val rare = queryPoems(
+                "SELECT DISTINCT $CORE_COLUMNS, $IMAGERY_SUB AS imagery, $FAMOUS_SUB AS famous_line " +
+                    "FROM poems p LEFT JOIN authors a ON a.id = p.author_id " +
+                    "JOIN poem_imagery pi ON pi.poem_id = p.id " +
+                    "JOIN imagery i ON i.id = pi.imagery_id " +
+                    "WHERE i.name IN ($marks) AND p.id != ? AND $isGood " +
+                    "AND (SELECT COUNT(*) FROM poem_imagery pi2 WHERE pi2.poem_id = p.id) <= 6 " +
+                    "LIMIT 60",
+                (poem.imagery + listOf(poem.id.toString())).toTypedArray(),
+            )
+            // 按「共享意象稀有度」降序（词频越小越稀有）
+            val freq = imageryFrequency(poem.imagery)
+            rare.filter { it.imagery.count { g -> g in poem.imagery } >= 2 }
+                .sortedByDescending { cand ->
+                    cand.imagery.filter { it in poem.imagery }
+                        .sumOf { g -> 1_000_000L / (freq[g] ?: 1L) }
+                }
+                .forEach { if (picked.size < limit) tryAdd(it) }
+        }
+
         // ---------- 层 3：同体裁/同分类的佳篇（最多补到 limit）----------
         // ⚠️ D-086 修正：这一层**必须排除「意象过密」的诗**——
         // 实测王维《老将行》有 9 项意象（雪/云/山/柳/兰/燕/马/酒/边塞），
         // 会同时被静夜思、枫桥夜泊、登鹳雀楼、念奴娇的「同体裁」层选入，
         // 造成「万能匹配项」污染。正常诗 2~5 项，>6 项说明标签过密、语义不聚焦。
+        //
+        // ⚠️ D-086a：排序**不能只按 popularity**——它是搜索热度，不可靠
+        // （实测 6,911 首卡 500 万上限无法区分）。改为随机打散 + 名气微调，
+        // 保证同样的诗不会在每个人的推荐里反复出现同一批。
         if (picked.size < limit) {
             queryPoems(
                 "$POEM_SELECT WHERE p.id != ? AND $isGood AND " +
                     "(p.type = ? OR p.category = ?) " +
                     "AND (SELECT COUNT(*) FROM poem_imagery pi2 WHERE pi2.poem_id = p.id) <= 6 " +
-                    "ORDER BY p.popularity DESC, p.id LIMIT 20",
+                    "ORDER BY (p.id * 2654435761) % 1000000, p.id LIMIT 12",
                 arrayOf(poem.id.toString(), poem.type, poem.category),
             ).forEach { if (picked.size < limit) tryAdd(it) }
         }
@@ -495,5 +538,24 @@ class PoemDao(
     private fun dedupeKey(author: String, title: String): String {
         fun norm(s: String) = s.replace(Regex("[\\s·・,，.。、；：！？（）()《》〈〉\\[\\]【】「」『』“”‘’\\-—…]"), "")
         return norm(author.orEmpty()) + "|" + norm(title.orEmpty())
+    }
+
+    /** 意象词频缓存（D-086a）：{意象名: 覆盖诗数}。用于稀有度加权，避免大众意象反复命中。 */
+    @Volatile
+    private var imageryFreqCache: Map<String, Long>? = null
+
+    private fun imageryFrequency(names: List<String>): Map<String, Long> {
+        imageryFreqCache?.let { return it }
+        val map = mutableMapOf<String, Long>()
+        runCatching {
+            rdb().rawQuery(
+                "SELECT i.name, COUNT(*) FROM poem_imagery pi " +
+                    "JOIN imagery i ON i.id = pi.imagery_id GROUP BY i.name", null,
+            ).use { c ->
+                while (c.moveToNext()) map[c.getString(0)] = c.getLong(1)
+            }
+        }
+        imageryFreqCache = map
+        return map
     }
 }
