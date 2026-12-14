@@ -20,11 +20,38 @@ class CuratedDao(
     private val poemById: (Int) -> Poem?,
 ) : BaseDao(dbProvider, awaitReady) {
 
+    /**
+     * 情境档 WHERE（D-080 调整）：
+     *
+     * 原口径只有 `CURATED_CATS`（诗经/楚辞/论语/四书/汉魏/千家诗/古诗十九首），
+     * 其中**汉魏 5,462 首占 78%**——模拟 60 天发现情境档仍在推
+     * 「梁昭明太子萧统《东斋听讲诗》」这类冷门诗，因为池子本身就失衡。
+     *
+     * 调整：**并入名篇池**（选本 + 名句），并把汉魏裁到「有名气者」，
+     * 让情境档也以名家名作为主，只是按题材/心情/关注做个性化筛选。
+     *   - 名篇池 947 首：全部纳入（选本 + 名句）
+     *   - 汉魏：只留 popularity > 0 或 有作者名字的（排除「无名氏」宗教歌辞）
+     *   - 诗经/楚辞/千家诗/古诗十九首：整类保留（都是经典）
+     */
+    /**
+     * D-081 非文学内容排除条件（必须加进所有选诗池）。
+     *
+     * **为什么必须**：实测全库混入 **1,451 条唐代兵书《兵要望江南》**（易静著，
+     * 讲占卜/用兵/医方），占 `tang_ci` 分类 **82%**。模拟推送时连续推出
+     * 「《其二》统军帅。不可比盐梅」「《医方第二十九》」这类非诗内容。
+     * 构建期已标 `type='nonlit'`，选诗池在此排除（搜索/书架仍可见，不删数据）。
+     */
+    private val NOT_NONLIT = "IFNULL(p.type,'') != 'nonlit'"
+
     private val CURATED_WHERE =
-        "category IN ${Categories.sqlInParen(Categories.CURATED_CATS)} " +
-            "OR tags LIKE '%\"唐诗三百首\"%' " +
-            "OR tags LIKE '%\"宋词三百首\"%' " +
-            "OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id)"
+        "(p.anthology != '' " +
+            "OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id) " +
+            "OR p.category IN (${Categories.sqlIn(Categories.CURATED_CATS)}) " +
+            "OR (p.category = 'han_wei' " +
+            // 汉魏只留有名气或有具名作者的——无名氏宗教歌辞（太上皇老君哀歌等）不上今日页
+            "    AND (p.popularity > 0 OR IFNULL(a.name,'') NOT IN ('', '无名氏', '佚名')))" +
+            ") AND $NOT_NONLIT AND p.category IN (" +
+            Categories.sqlIn(Categories.POETRY_ALL) + ",'han_wei','qianjiashi','gushi19','gushiyuan')"
 
     /**
      * D-080 名篇池 WHERE：权威选本标记（唐诗三百首 366 + 宋词三百首 280）
@@ -34,14 +61,22 @@ class CuratedDao(
      * 唐诗仅 5.6%、宋词 4.1%——用户随机 10 天有 8 天看到汉魏冷门诗，
      * 李白/杜甫/苏轼/辛弃疾偶尔出现但概率极低。
      * 名篇并集 947 首里 **唐 421 + 宋 313 = 77%**，正是用户要的「李杜苏辛」。
+     *
+     * **必须排除古文**（2026-12-14 模拟发现）：famous_lines 里 148 条取自古文
+     * （老子/庄子/古文观止等），若不排除会推「《老子·第四十一章》」这类非诗内容，
+     * 与「今日一首诗」定位冲突（D-011 明确古文不整篇上今日页）。
      */
-    private val ANTHOLOGY_WHERE =
-        "p.anthology != '' " +
-            "OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id)"
+    private val ANTHOLOGY_ONLY_OR_FAMOUS =
+        "p.anthology != '' OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id)"
 
-    /** 探索池基础范围：诗词域 + 汉魏等精选类目，排除古文（古文不整篇上今日页，D-011） */
+    private val ANTHOLOGY_WHERE =
+        "($ANTHOLOGY_ONLY_OR_FAMOUS) AND $NOT_NONLIT AND p.category IN (" +
+            Categories.sqlIn(Categories.POETRY_ALL) + ",'han_wei','qianjiashi','gushi19','gushiyuan')"
+
+    /** 探索池基础范围：诗词域 + 汉魏等精选类目，排除古文（古文不整篇上今日页，D-011）
+     *  并排除非文学（D-081 兵书 1451 条） */
     private val CURATED_WHERE_BASE =
-        "p.category IN (" +
+        "$NOT_NONLIT AND p.category IN (" +
             Categories.sqlIn(Categories.POETRY_ALL) + "," +
             "'han_wei','qianjiashi','gushi19','gushiyuan'" +
             ")"
@@ -75,7 +110,10 @@ class CuratedDao(
         awaitData()
         cachedCuratedOrder?.let { return it }
         val seq = mutableListOf<Pair<Int, String>>()
-        rdb().rawQuery("SELECT id, IFNULL(era,'') FROM poems p WHERE $CURATED_WHERE", null).use { c ->
+        rdb().rawQuery(
+            "SELECT p.id, IFNULL(p.era,'') FROM poems p " +
+                "LEFT JOIN authors a ON a.id = p.author_id WHERE $CURATED_WHERE", null,
+        ).use { c ->
             while (c.moveToNext()) seq.add(c.getInt(0) to c.getString(1))
         }
         seq.shuffle(java.util.Random(0x4A1C55L))
@@ -158,6 +196,75 @@ class CuratedDao(
         return order
     }
 
+    /**
+     * 名篇池「大家优先」顺序（D-082）。
+     *
+     * **为什么需要**：名篇池 799 首整体洗牌后，模拟 90 天发现前 36 天抽到的多是
+     * 「韩翃《酬程延秋夜即事见赠》」「刘长卿《听弹琴》」这类次一级作品，
+     * 而李白/杜甫/苏轼/辛弃疾/李清照的顶级名作排在洗牌后半段——
+     * 用户前一个月几乎见不到最该见到的人。
+     *
+     * 解决：按作者在「唐诗三百首 + 宋词三百首」中**入选首数**分三层交错——
+     *   一层（≥8 首，李白 52/杜甫 35/王维 26/李商隐 23/吴文英 23/周邦彦 20…）
+     *   二层（3~7 首）
+     *   三层（1~2 首）
+     * 用 4:3:2 的密度交错：每 9 位里 4 位一层、3 位二层、2 位三层。
+     * 既保证大家高频出现，又不至于「总是那几个人」（每 9 天才有 4 天是大家）。
+     */
+    fun anthologyPriorityOrder(): List<Int> {
+        awaitData()
+        val rows = mutableListOf<Triple<Int, String, Int>>()  // id, era, 作者入选数
+        rdb().rawQuery(
+            "SELECT p.id, IFNULL(p.era,''), IFNULL(a.name,'') FROM poems p " +
+                "LEFT JOIN authors a ON a.id = p.author_id WHERE $ANTHOLOGY_WHERE", null,
+        ).use { c ->
+            while (c.moveToNext()) rows.add(Triple(c.getInt(0), c.getString(1), 0))
+        }
+        // 统计每个作者在名篇池里的作品数
+        val authorCount = mutableMapOf<String, Int>()
+        val idAuthor = mutableMapOf<Int, String>()
+        rdb().rawQuery(
+            "SELECT p.id, IFNULL(a.name,'') FROM poems p " +
+                "LEFT JOIN authors a ON a.id = p.author_id WHERE $ANTHOLOGY_WHERE", null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val pid = c.getInt(0)
+                val name = c.getString(1)
+                idAuthor[pid] = name
+                authorCount[name] = (authorCount[name] ?: 0) + 1
+            }
+        }
+        // 按作者入选数分三层
+        val tier1 = mutableListOf<Pair<Int, String>>()  // >=8 首
+        val tier2 = mutableListOf<Pair<Int, String>>()  // 3..7
+        val tier3 = mutableListOf<Pair<Int, String>>()  // 1..2
+        for (r in rows) {
+            val n = authorCount[idAuthor[r.first] ?: ""] ?: 1
+            val pair = r.first to r.second
+            when {
+                n >= 8 -> tier1.add(pair)
+                n >= 3 -> tier2.add(pair)
+                else -> tier3.add(pair)
+            }
+        }
+        val rnd = java.util.Random(0x2545F491L)
+        tier1.shuffle(rnd)
+        tier2.shuffle(rnd)
+        tier3.shuffle(rnd)
+        // 4:3:2 交错
+        val merged = mutableListOf<Pair<Int, String>>()
+        var i1 = 0
+        var i2 = 0
+        var i3 = 0
+        while (i1 < tier1.size || i2 < tier2.size || i3 < tier3.size) {
+            repeat(4) { if (i1 < tier1.size) merged.add(tier1[i1++]) }
+            repeat(3) { if (i2 < tier2.size) merged.add(tier2[i2++]) }
+            repeat(2) { if (i3 < tier3.size) merged.add(tier3[i3++]) }
+        }
+        breakEraRuns(merged)
+        return merged.map { it.first }
+    }
+
     fun anthologyCount(): Int = anthologyOrder().size
 
     fun anthologyAtOffset(offset: Int): Poem? {
@@ -180,6 +287,39 @@ class CuratedDao(
         }
         val order = anthologyOrder().filter { it in hit }
         if (order.isEmpty()) return anthologyAtOffset(offset)
+        return poemById(order[Math.floorMod(offset, order.size)])
+    }
+
+    @Volatile
+    private var cachedPriorityOrder: List<Int>? = null
+
+    /** D-082「大家优先」顺序（缓存，避免每次重建三层交错）。 */
+    fun priorityOrder(): List<Int> {
+        cachedPriorityOrder?.let { return it }
+        val o = anthologyPriorityOrder()
+        cachedPriorityOrder = o
+        return o
+    }
+
+    fun anthologyPriorityAtOffset(offset: Int, themes: List<String>): Poem? {
+        awaitData()
+        val order = priorityOrder()
+        if (order.isEmpty()) return anthologyAtOffset(offset)
+        // 有偏好时优先在偏好命中项里找，找不到回退全序（保持指针语义）
+        if (themes.isNotEmpty()) {
+            val hit = mutableSetOf<Int>()
+            val marks = themes.joinToString(",") { "?" }
+            rdb().rawQuery(
+                "SELECT pt.poem_id FROM poem_theme pt JOIN themes t ON t.id = pt.theme_id " +
+                    "WHERE t.name IN ($marks)", themes.toTypedArray(),
+            ).use { c ->
+                while (c.moveToNext()) hit.add(c.getInt(0))
+            }
+            val filtered = order.filter { it in hit }
+            if (filtered.isNotEmpty()) {
+                return poemById(filtered[Math.floorMod(offset, filtered.size)])
+            }
+        }
         return poemById(order[Math.floorMod(offset, order.size)])
     }
 

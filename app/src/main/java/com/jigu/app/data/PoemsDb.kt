@@ -496,6 +496,10 @@ class PoemsDb private constructor(context: Context) {
     fun anthologyThemeAtOffset(offset: Int, themes: List<String>): Poem? =
         curatedDao.anthologyThemeAtOffset(offset, themes)
 
+    /** D-082「大家优先」名篇（4:3:2 三层交错） */
+    fun anthologyPriorityAtOffset(offset: Int, themes: List<String>): Poem? =
+        curatedDao.anthologyPriorityAtOffset(offset, themes)
+
     fun exploreCount(): Int = curatedDao.exploreCount()
 
     fun exploreAtOffset(offset: Int): Poem? = curatedDao.exploreAtOffset(offset)

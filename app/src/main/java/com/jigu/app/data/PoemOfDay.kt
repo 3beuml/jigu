@@ -126,17 +126,30 @@ object PoemOfDay {
         // 唐诗仅 5.6%、宋词 4.1% —— 随机 10 天有 8 天看到汉魏冷门诗。
         // 三档按「日期决定档位」轮转，长期比例稳定，且同日可复现：
         //   名篇档 40%（0,1,2,3）  权威选本 632 + 名句 379 → 并集 947，唐 44%/宋 33%
-        //   情境档 40%（4,5,6,7）  题材偏好/心情/状态/关注/节气（个性化主力）
-        //   探索档 20%（8,9）      全库按朝代分层，每层 ≤60 首（多样性，拉平汉魏失衡）
-        val slot = Math.floorMod(today.toEpochDay(), 10L)
+        //   情境档 35%（4,5,6）    题材偏好/心情/状态/关注/节气（个性化主力）
+        //   探索档 25%（7,8,9）    全库按朝代分层每层 ≤60（多样性，拉平汉魏失衡）
+        //
+        // **比例定案说明（2026-12-14 用户授权按 agent 判断）**：
+        // 用户要「个性化 + 名篇 + 多样性」三者兼顾，且明确**不排除无名氏**
+        // （诗经/古诗十九首的无名氏是经典，不能因「无名」而弃）。
+        // 定 40/35/25 的理由：
+        //   - 名篇 40% 保证「打开就有好诗」——这是当前最大痛点（原池汉魏 78%）
+        //   - 情境 35% 承载全部个性化能力（偏好/心情/状态/关注/天气）
+        //   - 探索 25% 从 20% 上调：用户要多样性，20% 时汉魏冷门几乎无机会，
+        //     25% 约每 4 天一次「偶遇」，既新鲜又不喧宾夺主
+        val slot = Math.floorMod(today.toEpochDay(), 20L)
         val tier = when {
-            slot < 4 -> Tier.ANTHOLOGY
-            slot < 8 -> Tier.CONTEXT
-            else -> Tier.EXPLORE
+            slot < 8 -> Tier.ANTHOLOGY   // 8/20 = 40%
+            slot < 15 -> Tier.CONTEXT    // 7/20 = 35%
+            else -> Tier.EXPLORE         // 5/20 = 25%
         }
         when (tier) {
             Tier.ANTHOLOGY -> {
-                val p = db.anthologyThemeAtOffset(slot.toInt() + today.toEpochDay().toInt(), themes)
+                // D-082：用「大家优先」顺序（4:3:2 三层交错），保证李白/杜甫/苏轼等
+                // 顶级名家在头一个月就出现，而不是排在随机洗牌的后半段。
+                val p = db.anthologyPriorityAtOffset(
+                    slot.toInt() + today.toEpochDay().toInt(), themes,
+                )
                 if (p != null) {
                     val why = when {
                         themes.isNotEmpty() -> "名篇·按你的偏好"

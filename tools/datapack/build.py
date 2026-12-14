@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 10  # +1: anthology 列（D-079 权威选本标记，供名篇池）
-DATA_VERSION = 43  # +1: 名篇标记（D-079：唐诗三百首 358 + 宋词三百首 280）
+DATA_VERSION = 44  # +1: 非文学标记（D-081：兵要望江南 1443 条标 nonlit）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -578,6 +578,11 @@ class Db:
         cat = rec["category"]
         era = ERA_MAP.get(adyn, adyn)
         typ = rec.get("type") or classify_type(cat, title, s(rec.get("rhythmic", "")), paras)
+        # D-081 非文学标记：唐代兵书《兵要望江南》1443 条混在 tang_ci/tang_poem 里，
+        # 占 tang_ci 82%，会污染今日推送。不删数据（公版史料），但标 type=nonlit，
+        # 选诗场景（今日推送/名篇/相关推荐）排除；搜索与书架仍可见。
+        if is_non_literary(title, aname):
+            typ = "nonlit"
         try:
             cur = self.conn.execute(
                 "INSERT INTO poems(category,type,era,title,author_id,rhythmic,chapter,section,"
@@ -959,6 +964,33 @@ def it_shuimotangshi(dataset: Path):
             "category": "tang_poem", "title": r["title"], "author": r["author"],
             "dynasty": "唐", "paragraphs": r["paragraphs"], "tags": ["水墨唐诗"],
         }
+
+
+# ---------------------------------------------------------------------------
+# D-081 非文学内容过滤：唐代兵书《兵要望江南》等混入诗词域
+# ---------------------------------------------------------------------------
+# 用户目标「推送要推好诗」，实测发现全库混入 1,443 条**唐代兵书**
+# 《兵要望江南》（易静著，讲占卜/用兵/医方），被拆成 tang_ci 720 + tang_poem 723，
+# 且占 tang_ci 分类 82% —— 导致今日推送连续推出「《其二》统军帅。不可比盐梅」
+# 这类非诗内容。
+#
+# 处理原则：**不删数据**（仍是公版古籍，有史料价值），但标记为非文学，
+# 从「今日推送/名篇/相关推荐」等选诗场景排除；书架与搜索仍可检索到。
+NON_LITERARY_AUTHORS: set[str] = {"易静"}
+
+# 标题特征（校勘注/纯序号 → 多为兵书或组诗残片）
+NON_LITERARY_TITLE_PAT = re.compile(
+    r"京本作|川本作|辛本作|据[^，。]{0,4}本改|兵要望江南|^占[风云气角星候]"
+)
+
+
+def is_non_literary(title: str, author: str) -> bool:
+    """判断是否非文学内容（兵书/占卜/纯校勘条目）。"""
+    if author in NON_LITERARY_AUTHORS:
+        return True
+    if title and NON_LITERARY_TITLE_PAT.search(title):
+        return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -2343,6 +2375,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
