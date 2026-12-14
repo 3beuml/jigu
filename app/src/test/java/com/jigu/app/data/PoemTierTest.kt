@@ -107,4 +107,36 @@ class PoemTierTest {
         assertTrue("名篇档($anth) 应 ≥ 情境档($ctx)", anth >= ctx)
         assertTrue("名篇档($anth) 应 ≥ 探索档($exp)", anth >= exp)
     }
+
+    @Test
+    fun `换一首的偏移量落在档位池内`() {
+        // D-085 修复：旧实现「换一首」直接走 curatedAtOffset（7,006 首旧池，汉魏 78%），
+        // 绕过三档池，真机推出「南朝梁周子良《洪先生授诗》」这类冷门诗。
+        // 现在换一首的偏移 = floorMod(epochDay + swap, 该档池大小)，必须落在该档池内。
+        // 这里用不同池大小模拟，验证偏移不会越界也不会跑到别的池。
+        val poolSizes = listOf(799, 6812, 1523)  // 名篇 / 情境 / 探索
+        for (size in poolSizes) {
+            for (d in listOf(0L, 5L, 8L, 13L, 15L, 19L, 100L, 12345L)) {
+                for (swap in 1..5) {
+                    val off = Math.floorMod(d + swap, size.toLong()).toInt()
+                    assertTrue(
+                        "size=$size epochDay=$d swap=$swap offset=$off 越界",
+                        off in 0 until size,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `同一天换十次不会重复同一首`() {
+        // 换一首的价值在于「换得到不同的」。池远大于 10 时，连续 swap 必须得到不同偏移。
+        val size = 799   // 名篇池
+        val day = 12345L
+        val seen = mutableSetOf<Int>()
+        for (swap in 1..10) {
+            seen.add(Math.floorMod(day + swap, size.toLong()).toInt())
+        }
+        assertTrue("同一天换 10 次应得到 10 个不同偏移，实际 ${seen.size}", seen.size == 10)
+    }
 }

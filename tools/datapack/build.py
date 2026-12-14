@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 10  # +1: anthology 列（D-079 权威选本标记，供名篇池）
-DATA_VERSION = 44  # +1: 非文学标记（D-081：兵要望江南 1443 条标 nonlit）
+DATA_VERSION = 45  # +1: 残句标记（D-084：398 条失调名/残句，正文<15字）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -581,7 +581,7 @@ class Db:
         # D-081 非文学标记：唐代兵书《兵要望江南》1443 条混在 tang_ci/tang_poem 里，
         # 占 tang_ci 82%，会污染今日推送。不删数据（公版史料），但标 type=nonlit，
         # 选诗场景（今日推送/名篇/相关推荐）排除；搜索与书架仍可见。
-        if is_non_literary(title, aname):
+        if is_non_literary(title, aname) or is_fragment(title, paras):
             typ = "nonlit"
         try:
             cur = self.conn.execute(
@@ -985,12 +985,38 @@ NON_LITERARY_TITLE_PAT = re.compile(
 
 
 def is_non_literary(title: str, author: str) -> bool:
-    """判断是否非文学内容（兵书/占卜/纯校勘条目）。"""
+    """判断是否非文学内容（兵书/占卜/纯校勘条目/残句）。
+
+    D-081：兵书《兵要望江南》1,451 条（易静著，占卜/用兵/医方）
+    D-084：**残句**——实测 `ci` 分类有 398 条「失调名/残句/断句」，正文常只剩
+           一句（如柳永《失调名》「多情到了多病。」）。这类不是完整作品，
+           推到今日页会显得突兀。判据：标题明示残佚 **且** 正文去标点 < 15 字。
+           （仅标题匹配不够——「失调名」也可能是词牌失传但内容完整的词。）
+    """
     if author in NON_LITERARY_AUTHORS:
         return True
     if title and NON_LITERARY_TITLE_PAT.search(title):
         return True
     return False
+
+
+# D-084 残句特征标题（配合正文字数判定，见 is_fragment）
+FRAGMENT_TITLE_PAT = re.compile(r"失调名|残句|断句|佚句|残诗|残词|零句")
+
+
+def is_fragment(title: str, paragraphs: list) -> bool:
+    """判断是否残句/断片（D-084）。
+
+    判据（两条同时满足，防误伤）：
+      1. 标题明示残佚（「失调名」「残句」「断句」「佚句」等）
+      2. 正文去标点后 < 15 字（完整词可能词牌失传但内容长，不能只凭标题删）
+    实测命中 398 条，几乎全在 `ci` 分类（词牌失传的断片）。
+    """
+    if not title or not FRAGMENT_TITLE_PAT.search(title):
+        return False
+    body = "".join(paragraphs)
+    plain = re.sub(r"[，。！？；：、\s（）()「」『』“”‘’·・—…]", "", body)
+    return len(plain) < 15
 
 
 # ---------------------------------------------------------------------------
@@ -2375,6 +2401,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 

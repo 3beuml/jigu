@@ -52,13 +52,51 @@ object PoemOfDay {
             if (themes.isEmpty()) db.curatedAtOffset(off)
             else db.curatedThemeAtOffset(off, themes) ?: db.curatedAtOffset(off)
         }
+        // ===== D-085「换一首」也必须走三档池 =====
+        // 旧实现：swap>0 时直接走 curatedAtOffset（7,006 首旧池，汉魏占 78%），
+        // 绕过了三档池 —— 真机实测「换的第 1 句」推出了
+        // 南朝梁周子良《洪先生授诗》这类冷门诗。
+        // 现在：先算出当天档位，再在该档内做偏移，保证换一首仍落在好池子里。
+        val swapSlot = Math.floorMod(today.toEpochDay(), 20L)
+        val swapTier = when {
+            swapSlot < 8 -> Tier.ANTHOLOGY
+            swapSlot < 15 -> Tier.CONTEXT
+            else -> Tier.EXPLORE
+        }
         if (swap > 0) {
-            val n = count()
-            if (n > 0) {
-                val off = Math.floorMod(today.toEpochDay() + swap, n.toLong()).toInt()
-                atOffset(off)?.let {
-                    return Result(it, JiguCalendar.currentTerm(today), if (swap > 0) "换的第 $swap 句" else null)
+            val term = JiguCalendar.currentTerm(today)
+            // 各档在自己的池内做偏移：day+swap 保证「换一首」是确定性可复现的
+            val p = when (swapTier) {
+                Tier.ANTHOLOGY -> {
+                    val n = db.anthologyCount()
+                    if (n > 0) {
+                        db.anthologyPriorityAtOffset(
+                            Math.floorMod(today.toEpochDay() + swap, n.toLong()).toInt(), themes,
+                        )
+                    } else null
                 }
+                Tier.EXPLORE -> {
+                    val n = db.exploreCount()
+                    if (n > 0) {
+                        db.exploreAtOffset(
+                            Math.floorMod(today.toEpochDay() + swap, n.toLong()).toInt(),
+                        )
+                    } else null
+                }
+                Tier.CONTEXT -> {
+                    val n = count()
+                    if (n > 0) {
+                        atOffset(Math.floorMod(today.toEpochDay() + swap, n.toLong()).toInt())
+                    } else null
+                }
+            }
+            if (p != null) {
+                val tierLabel = when (swapTier) {
+                    Tier.ANTHOLOGY -> "名篇"
+                    Tier.EXPLORE -> "偶遇"
+                    Tier.CONTEXT -> if (themes.isNotEmpty()) "按你的偏好" else "时序"
+                }
+                return Result(p, term, "$tierLabel·换的第 $swap 句")
             }
         }
         val festival = JiguCalendar.festival(today)
