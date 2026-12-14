@@ -28,10 +28,11 @@ class CategoriesTest {
     }
 
     @Test
-    fun `诗词全域等于诗词域加词曲域`() {
+    fun `诗词全域等于诗词域加词曲域加诗话`() {
+        // D-078：诗话词话移入诗词域（它是诗词评论），故 POETRY_ALL 多一个 SHIHUA
         assertEquals(
-            "POETRY_ALL 必须是两个子域的并集（D-044 作者索引同一份清单）",
-            Categories.POEM_CATS + Categories.CI_CATS,
+            "POETRY_ALL 必须是两个子域 + 诗话的并集（D-044 作者索引同一份清单，D-078 诗话归此）",
+            Categories.POEM_CATS + Categories.CI_CATS + setOf(Categories.SHIHUA),
             Categories.POETRY_ALL,
         )
     }
@@ -51,11 +52,21 @@ class CategoriesTest {
     }
 
     @Test
-    fun `批23 三本在古文域内`() {
-        // D-063 三本全本入库，分类必须在古文域，否则书架有卡但作者索引/搜索找不到
-        assertTrue(Categories.WEN_CATS.contains(Categories.GUANZI))
-        assertTrue(Categories.WEN_CATS.contains(Categories.LVSHI))
-        assertTrue(Categories.WEN_CATS.contains(Categories.HANFEIZI))
+    fun `D-078 已下架古文集合与保留集合互斥且完整`() {
+        // 批23 三本（管子/吕览/韩非）在 D-078 被下架——数据仍在库，
+        // 但不再出现在古文书架/WEN_CATS；它们必须落在 WEN_RETIRED 里，
+        // 否则会变成「哪边都不属于」的孤儿分类（搜索/收藏兜底会失效）。
+        assertFalse("管子已下架，不应在 WEN_CATS",
+            Categories.WEN_CATS.contains(Categories.GUANZI))
+        assertTrue("管子应在下架集",
+            Categories.WEN_RETIRED.contains(Categories.GUANZI))
+        assertTrue("吕览应在下架集",
+            Categories.WEN_RETIRED.contains(Categories.LVSHI))
+        assertTrue("韩非应在下架集",
+            Categories.WEN_RETIRED.contains(Categories.HANFEIZI))
+        // 两个集合不可重叠，否则「保留又下架」自相矛盾
+        assertTrue("WEN_CATS 与 WEN_RETIRED 不可重叠",
+            Categories.WEN_CATS.intersect(Categories.WEN_RETIRED).isEmpty())
     }
 
     @Test

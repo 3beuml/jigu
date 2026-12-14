@@ -76,15 +76,37 @@ object Categories {
         CI, WUDAI_CI, QING_CI, YUAN_QU, JINYUAN_CI, JINSANBAI_CI, TANG_CI,
     )
 
-    /** 古文域——作者索引「古文栏」口径 */
+    /**
+     * 古文域——作者索引「古文栏」口径。
+     *
+     * **D-078（2026-12-14 用户决策）收敛为 9 本权威且底本干净的**：
+     * 论语/四书/史记/老子/庄子/孙子/世说新语/幽梦影/古文观止。
+     *
+     * 移除依据（实测，见 docs/DECISIONS.md D-078）：
+     * - 篇目不齐：管子(76/86)、墨子(50/53)、商君书(24/26)、四书已有但孟子不全
+     * - 底本妥协：晏子春秋（缺卷锚）、国语（缺卷五锚）、战国策（白文选段）
+     * - 阅读价值低于核心子书：韩非子、吕氏春秋、淮南子、列子
+     * - 定位不同：蒙学（儿童启蒙）
+     * - 纯史无文学名句：左传
+     * **移除的 13 本对名句表贡献为 0**，故移除不影响任何功能。
+     *
+     * 诗话词话（shihua）已移入诗词域——它是**诗词评论**，不是古文
+     * （此前误算入古文，导致「古文占 5760 条」的虚高印象）。
+     */
     val WEN_CATS: Set<String> = setOf(
-        GUWEN, LAOZI, ZHUANGZI, SHISHUO, SHIJI, LUNYU, SISHU, MENGXUE, YOUMENGYING,
-        ZUOZHUAN, GUOYU, ZHANGUOCE, MOZI, XUNZI, HANFEIZI, LIEZI, SUNZI,
-        HUAI_NANZI, LVSHI, GUANZI, YANZI, SHANGJUNSHU, SHIHUA,
+        LUNYU, SISHU, SHIJI, LAOZI, ZHUANGZI, SUNZI, SHISHUO, YOUMENGYING, GUWEN,
     )
 
-    /** 全诗词域（诗文 + 词曲）——搜索「诗词栏」范围、eraCounts 口径 */
-    val POETRY_ALL: Set<String> = POEM_CATS + CI_CATS
+    /** 已下架的古文（D-078）：数据仍在库，但书架/索引不再展示。
+     *  保留此集合用于：收藏旧 id 重解析、深链兜底、将来恢复某本时快速启用。 */
+    val WEN_RETIRED: Set<String> = setOf(
+        MENGXUE, ZUOZHUAN, GUOYU, ZHANGUOCE, MOZI, XUNZI, HANFEIZI, LIEZI,
+        HUAI_NANZI, LVSHI, GUANZI, YANZI, SHANGJUNSHU,
+    )
+
+    /** 全诗词域（诗文 + 词曲 + 诗话）——搜索「诗词栏」范围、eraCounts 口径。
+     *  D-078：诗话词话（shihua）归此——它是诗词评论，服务诗词而非古文。 */
+    val POETRY_ALL: Set<String> = POEM_CATS + CI_CATS + setOf(SHIHUA)
 
     /** 散文类目（详情页走「段落目录 + 续读」的，D-046 R8） */
     val PROSE_CATS: Set<String> = WEN_CATS

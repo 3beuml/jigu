@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.jigu.app.data.Categories
 import com.jigu.app.data.PoemsDb
 import com.jigu.app.DOCK_CLEARANCE
 import androidx.compose.foundation.layout.PaddingValues
@@ -696,11 +697,9 @@ fun FamousLinesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
         "gushiyuan", "yuan_shi", "qing_shi", "ci", "wudai_ci", "qing_ci", "yuan_qu",
         "jinyuan_ci", "jinsanbai_ci", "tang_ci", "yuefu", "liechao_shi",
     )
-    val WEN = setOf(
-        "guwen", "laozi", "zhuangzi", "shishuo", "shiji", "youmengying", "mengxue",
-        "zuozhuan", "guoyu", "mozi", "xunzi", "hanfeizi", "liezi", "sunzi", "huainanzi",
-        "lvshi", "guanzi", "yanzi", "shangjunshu",
-    )
+    // D-078：与 Categories.WEN_CATS 同步（古文书架收敛为 9 本）+ WEN_RETIRED（数据仍在，
+    // 名句/收藏可能引用，故筛选时仍纳入但不展示书架卡）
+    val WEN = Categories.WEN_CATS + Categories.WEN_RETIRED
 
     LaunchedEffect(page) {
         withContext(Dispatchers.IO) {

@@ -506,6 +506,11 @@ class Db:
 
     def poem(self, rec: dict) -> bool:
         """rec: category/title/author/dynasty/paragraphs[/rhythmic/chapter/section/tags/notes/source_id/brief/type]"""
+        # D-078 域名过滤：按 --domain 只装选定域的条目。
+        # 目的不是删数据，而是让「诗词 App / 古文 App」能从同一套语料产出不同数据包。
+        # 过滤放在入库最前端（早于所有清洗/去重），保证 hash 与统计只对已装内容生效。
+        if PROSE_DOMAIN is not None and not domain_allows(rec.get("category", "")):
+            return False
         paras = [s(p) for p in rec["paragraphs"] if isinstance(p, str) and p.strip()]
         if not paras:
             return False
@@ -950,6 +955,74 @@ def it_shuimotangshi(dataset: Path):
             "category": "tang_poem", "title": r["title"], "author": r["author"],
             "dynasty": "唐", "paragraphs": r["paragraphs"], "tags": ["水墨唐诗"],
         }
+
+
+# ---------------------------------------------------------------------------
+# D-078 数据域划分：让同一套语料能产出「诗词包」与「古文包」
+# ---------------------------------------------------------------------------
+# 设计目标（用户 2026-12-14 决策）：
+#   1. 主 App 聚焦诗词，古文只保留权威且完整的少数几本
+#   2. **不拆代码仓库**，只拆「数据产品」——将来第二个 App 依赖数据包，而非 Kotlin 源码
+#   3. 同一份 build.py 通过 --domain 产出不同数据包，避免双份管线各自漂移
+#
+# 归属原则（依据实测，见 docs/DECISIONS.md D-078）：
+#   - **诗话词话归诗词域**：它是诗词评论（名句/赏析均不依赖），此前误算入古文，
+#     导致「古文占 5760 条」的虚高印象。移出后古文仅 2,887 条 = 全库 0.7%。
+#   - **古文域 = 9 本权威且干净的**（缺字率 0、名句有贡献、底本能独立阅读）
+#   - 名句 148/379 条依赖古文，故古文包必须随主包一起发布（或主包内置摘选）
+
+PROSE_DOMAIN: str | None = None   # None=全部；"poetry"=仅诗词；"prose"=仅古文
+
+# 古文域保留清单（D-078 用户拍板：9 本）
+PROSE_CATS: set[str] = {
+    "lunyu",        # 论语 20 章，100% 完整，名句 8
+    "sishu",        # 四书 16 段（大学/中庸/孟子），名句 8
+    "laozi",        # 老子 81 章，100% 完整，名句 22
+    "zhuangzi",     # 庄子 33 篇，维基 100% 校对，名句 9
+    "sunzi",        # 孙子 13 篇，100% 完整
+    "shiji",        # 史记 146 篇，纪传之祖，名句 11
+    "shishuo",      # 世说新语 1130 则，维基 100% 校对，名句 14
+    "guwen",        # 古文观止 231 篇，名句最多 58
+    "youmengying",  # 幽梦影 219 则，带 553 条评点（唯一有赏析的古文）
+}
+
+# 已移除的古文（D-078）：篇目不齐/底本妥协/阅读价值低，实测名句贡献为 0
+PROSE_REMOVED: set[str] = {
+    "yanzi",        # 晏子春秋 216：底本缺卷锚，section 无法标注
+    "guoyu",        # 国语 23：缺卷五锚
+    "zhanguoce",    # 战国策 33：白文选段非整本
+    "mozi",         # 墨子 50/53：缺 3 篇
+    "xunzi",        # 荀子 32：有缺字
+    "hanfeizi",     # 韩非子 55：篇齐但阅读价值低于核心子书
+    "liezi",        # 列子 8：体量偏小
+    "huainanzi",    # 淮南子 22：庞杂
+    "lvshi",        # 吕氏春秋 160：庞杂
+    "guanzi",       # 管子 76/86：缺 3 篇
+    "shangjunshu",  # 商君书 24/26：篇目不齐
+    "zuozhuan",     # 左传 255：纯史，无文学性名句（可随时恢复）
+    "mengxue",      # 蒙学 77：定位不同（儿童启蒙）
+}
+
+# 诗话词话：归诗词域（服务诗词评论，不是古文）
+SHIHUA_CATS: set[str] = {"shihua"}
+
+
+def domain_allows(category: str) -> bool:
+    """判断某分类在当前 --domain 设置下是否入库。
+
+    ⚠️ 必须同时判断「保留集」与「移除集」：
+    只判 PROSE_CATS 会让 poetry 域漏放 zuozhuan/hanfeizi 等，
+    它们不在保留集里但仍是古文，应按移除集拦掉。
+    """
+    if PROSE_DOMAIN is None or PROSE_DOMAIN == "all":
+        return True
+    is_prose = category in PROSE_CATS or category in PROSE_REMOVED
+    if PROSE_DOMAIN == "poetry":
+        return not is_prose
+    if PROSE_DOMAIN == "prose":
+        # 古文包 = 保留的 9 本 + 诗话（诗词评论，与古文同包便于将来复用）
+        return category in PROSE_CATS or category in SHIHUA_CATS
+    return True
 
 
 def clean_trailing_name(s: str) -> str:
@@ -2166,7 +2239,19 @@ def main():
                     help="文楷原始字体（取 cmap 做字形门闩）")
     ap.add_argument("--unihan", type=Path, default=Path("C:/Work/scratch/fonts/Unihan.zip"),
                     help="Unihan.zip（变体映射）")
+    # D-078 数据域：同一套管线产出不同数据包，为将来第二个 App 复用做准备
+    ap.add_argument("--domain", choices=["all", "poetry", "prose"], default="all",
+                    help="数据域：all=全部（当前默认）；poetry=仅诗词（含诗话）；"
+                         "prose=仅古文 9 本。用于产出独立数据包，不影响现有构建。")
     args = ap.parse_args()
+
+    global PROSE_DOMAIN
+    PROSE_DOMAIN = args.domain
+    if args.domain != "all":
+        print(f"== 数据域过滤: --domain {args.domain} ==")
+        print(f"   古文保留 {len(PROSE_CATS)} 本: {', '.join(sorted(PROSE_CATS))}")
+        print(f"   已移除 {len(PROSE_REMOVED)} 本: {', '.join(sorted(PROSE_REMOVED))}")
+
 
     if args.font.exists() and args.unihan.exists():
         load_glyph_gate(args.font, args.unihan)

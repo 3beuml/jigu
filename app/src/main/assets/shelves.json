@@ -1,5 +1,5 @@
 {
-  "_comment": "书架配置（D-059）：加/改书卡只需改本文件，不必改 Kotlin 代码。route 支持两种形态：普通分类名（如 tang_poem）与 tag:标签名（如 tag:唐诗三百首）。order 为该栏内排序键（内容时代序，D-028）。popular=true 表示全藏卡（列表按热度名家优先，D-026）。part 仅古文卡有值（经/史/子/集，D-030）。",
+  "_comment": "书架配置（D-059）：加/改书卡只需改本文件，不必改 Kotlin 代码。route 支持两种形态：普通分类名（如 tang_poem）与 tag:标签名（如 tag:唐诗三百首）。order 为该栏内排序键（内容时代序，D-028）。popular=true 表示全藏卡（列表按热度名家优先，D-026）。part 仅古文卡有值（经/史/子/集，D-030）。 | D-078(2026-12-14)：古文书架由 24 卡收敛为 9 卡（论语/四书/史记/老子/庄子/孙子/世说新语/幽梦影/古文观止），移除篇目不齐或底本妥协的 13 本（名句贡献为 0）；诗话词话移入诗词域（它是诗词评论而非古文）。数据包按 --domain 可选装。",
   "version": 1,
   "poetry": [
     {
@@ -142,6 +142,12 @@
       "route": "liechao_shi",
       "brief": "钱谦益编 · 明诗一万五千首",
       "order": 22
+    },
+    {
+      "title": "诗话词话",
+      "route": "shihua",
+      "brief": "人间词话 · 诗品 · 沧浪诗话 · 随园诗话",
+      "order": 23
     }
   ],
   "prose": [
@@ -155,162 +161,57 @@
     {
       "title": "四书",
       "route": "sishu",
-      "brief": "大学 · 中庸 · 孟子七篇",
+      "brief": "大学·中庸·孟子",
       "order": 1,
-      "part": "经"
-    },
-    {
-      "title": "蒙学",
-      "route": "mengxue",
-      "brief": "声律启蒙 · 幼学琼林等九种",
-      "order": 2,
       "part": "经"
     },
     {
       "title": "史记",
       "route": "shiji",
-      "brief": "纪传之祖 · 名段 + 百三十卷",
-      "order": 3,
-      "part": "史"
-    },
-    {
-      "title": "经史名段",
-      "route": "guwen_sources",
-      "brief": "左传战国策国语 · 观止本选段",
-      "order": 4,
+      "brief": "纪传体之祖",
+      "order": 2,
       "part": "史"
     },
     {
       "title": "老子",
       "route": "laozi",
-      "brief": "道德五千言 · 全 81 章",
-      "order": 5,
+      "brief": "道德五千言",
+      "order": 3,
       "part": "子"
     },
     {
       "title": "庄子",
       "route": "zhuangzi",
-      "brief": "内篇七全 · 外篇名篇",
-      "order": 6,
-      "part": "子"
-    },
-    {
-      "title": "世说新语",
-      "route": "shishuo",
-      "brief": "魏晋风度 · 名则选",
-      "order": 7,
-      "part": "说部"
-    },
-    {
-      "title": "幽梦影",
-      "route": "youmengying",
-      "brief": "清言小品 · 带评点",
-      "order": 8,
-      "part": "说部"
-    },
-    {
-      "title": "古文观止",
-      "route": "guwen",
-      "brief": "散文正宗 · 十二卷",
-      "order": 9,
-      "part": "集"
-    },
-    {
-      "title": "左传",
-      "route": "zuozhuan",
-      "brief": "编年之祖 · 名段选（四库归经）",
-      "order": 10,
-      "part": "史"
-    },
-    {
-      "title": "国语",
-      "route": "guoyu",
-      "brief": "国别体之祖 · 二十篇全本",
-      "order": 11,
-      "part": "史"
-    },
-    {
-      "title": "战国策",
-      "route": "zhanguoce",
-      "brief": "纵横家言 · 名篇选",
-      "order": 12,
-      "part": "史"
-    },
-    {
-      "title": "墨子",
-      "route": "mozi",
-      "brief": "兼爱非攻 · 选",
-      "order": 13,
-      "part": "子"
-    },
-    {
-      "title": "荀子",
-      "route": "xunzi",
-      "brief": "劝学 · 名篇选",
-      "order": 14,
-      "part": "子"
-    },
-    {
-      "title": "韩非子",
-      "route": "hanfeizi",
-      "brief": "刑名法术 · 名篇选",
-      "order": 15,
-      "part": "子"
-    },
-    {
-      "title": "列子",
-      "route": "liezi",
-      "brief": "冲虚至德 · 八篇全本",
-      "order": 16,
+      "brief": "逍遥·齐物",
+      "order": 4,
       "part": "子"
     },
     {
       "title": "孙子",
       "route": "sunzi",
-      "brief": "兵学圣典 · 十三篇",
-      "order": 17,
+      "brief": "兵学圣典",
+      "order": 5,
       "part": "子"
     },
     {
-      "title": "淮南子",
-      "route": "huainanzi",
-      "brief": "杂家鸿篇 · 二十一篇全本",
-      "order": 18,
-      "part": "子"
+      "title": "世说新语",
+      "route": "shishuo",
+      "brief": "魏晋风度",
+      "order": 6,
+      "part": "说部"
     },
     {
-      "title": "吕氏春秋",
-      "route": "lvshi",
-      "brief": "一字千金 · 名篇选",
-      "order": 19,
-      "part": "子"
+      "title": "幽梦影",
+      "route": "youmengying",
+      "brief": "清言小品",
+      "order": 7,
+      "part": "说部"
     },
     {
-      "title": "管子",
-      "route": "guanzi",
-      "brief": "牧民之政 · 名篇选",
-      "order": 20,
-      "part": "子"
-    },
-    {
-      "title": "晏子春秋",
-      "route": "yanzi",
-      "brief": "谏诤故事 · 二百十五章全本",
-      "order": 21,
-      "part": "子"
-    },
-    {
-      "title": "商君书",
-      "route": "shangjunshu",
-      "brief": "变法之书 · 名篇选",
-      "order": 22,
-      "part": "子"
-    },
-    {
-      "title": "诗话词话",
-      "route": "shihua",
-      "brief": "人间词话 · 诗品 · 沧浪诗话 · 随园诗话",
-      "order": 23,
+      "title": "古文观止",
+      "route": "guwen",
+      "brief": "历代散文选",
+      "order": 8,
       "part": "集"
     }
   ]
