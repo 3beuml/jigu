@@ -51,7 +51,7 @@ class CuratedDao(
             // 汉魏只留有名气或有具名作者的——无名氏宗教歌辞（太上皇老君哀歌等）不上今日页
             "    AND (p.popularity > 0 OR IFNULL(a.name,'') NOT IN ('', '无名氏', '佚名')))" +
             ") AND $NOT_NONLIT AND p.category IN (" +
-            Categories.sqlIn(Categories.POETRY_ALL) + ",'han_wei','qianjiashi','gushi19','gushiyuan')"
+            Categories.sqlIn(Categories.POETRY_PICK) + ",'han_wei','qianjiashi','gushi19','gushiyuan')"
 
     /**
      * D-080 名篇池 WHERE：权威选本标记（唐诗三百首 366 + 宋词三百首 280）
@@ -71,13 +71,13 @@ class CuratedDao(
 
     private val ANTHOLOGY_WHERE =
         "($ANTHOLOGY_ONLY_OR_FAMOUS) AND $NOT_NONLIT AND p.category IN (" +
-            Categories.sqlIn(Categories.POETRY_ALL) + ",'han_wei','qianjiashi','gushi19','gushiyuan')"
+            Categories.sqlIn(Categories.POETRY_PICK) + ",'han_wei','qianjiashi','gushi19','gushiyuan')"
 
     /** 探索池基础范围：诗词域 + 汉魏等精选类目，排除古文（古文不整篇上今日页，D-011）
      *  并排除非文学（D-081 兵书 1451 条） */
     private val CURATED_WHERE_BASE =
         "$NOT_NONLIT AND p.category IN (" +
-            Categories.sqlIn(Categories.POETRY_ALL) + "," +
+            Categories.sqlIn(Categories.POETRY_PICK) + "," +
             "'han_wei','qianjiashi','gushi19','gushiyuan'" +
             ")"
 

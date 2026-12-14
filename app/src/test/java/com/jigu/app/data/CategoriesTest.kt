@@ -29,11 +29,31 @@ class CategoriesTest {
 
     @Test
     fun `诗词全域等于诗词域加词曲域加诗话`() {
-        // D-078：诗话词话移入诗词域（它是诗词评论），故 POETRY_ALL 多一个 SHIHUA
+        // D-078：诗话词话归诗词全域（搜索/作者索引），故 POETRY_ALL 多一个 SHIHUA
         assertEquals(
-            "POETRY_ALL 必须是两个子域 + 诗话的并集（D-044 作者索引同一份清单，D-078 诗话归此）",
+            "POETRY_ALL 必须是两个子域 + 诗话的并集（搜索口径，D-044/D-078）",
             Categories.POEM_CATS + Categories.CI_CATS + setOf(Categories.SHIHUA),
             Categories.POETRY_ALL,
+        )
+    }
+
+    @Test
+    fun `选诗池排除诗话`() {
+        // D-083：诗话是「论诗的书」不是「诗」。放进选诗池会推出
+        // 《人间词话》《诗品》这类论诗条目（实测连续两天推《诗品·卷上·…》）。
+        assertFalse(
+            "诗话不应进选诗池 POETRY_PICK",
+            Categories.POETRY_PICK.contains(Categories.SHIHUA),
+        )
+        assertTrue(
+            "诗话仍在搜索域 POETRY_ALL（用户要能搜到「人间词话」）",
+            Categories.POETRY_ALL.contains(Categories.SHIHUA),
+        )
+        // 选诗池 = 诗词域 + 词曲域，恰好两个子域
+        assertEquals(
+            "POETRY_PICK 必须恰为两个子域之和",
+            Categories.POEM_CATS + Categories.CI_CATS,
+            Categories.POETRY_PICK,
         )
     }
 
