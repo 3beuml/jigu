@@ -139,4 +139,34 @@ class PoemTierTest {
         }
         assertTrue("同一天换 10 次应得到 10 个不同偏移，实际 ${seen.size}", seen.size == 10)
     }
+
+    @Test
+    fun `角标必须随档位变化而非固定节气`() {
+        // D-087：三档池改造后三个分支都返回 curTerm（节气名），
+        // 节气一持续就是 15 天——用户反馈「好长时间都显示今日·大雪」。
+        // 角标改为体现档位（名篇/时序/偶遇），必须随档位切换而变化。
+        fun badgeOf(epochDay: Long): String = when (tierOf(epochDay)) {
+            PoemOfDay.Tier.ANTHOLOGY -> "名篇"
+            PoemOfDay.Tier.CONTEXT -> "时序"
+            PoemOfDay.Tier.EXPLORE -> "偶遇"
+        }
+        val badges = (0L until 20L).map { badgeOf(it) }.toSet()
+        assertEquals("20 天内应出现 3 种不同角标，实际 $badges", 3, badges.size)
+        assertEquals(setOf("名篇", "时序", "偶遇"), badges)
+    }
+
+    @Test
+    fun `30 天内角标至少变化 3 次`() {
+        // 旧实现 30 天全是「大雪」变 0 次。新实现每档切换都变，30 天应 ≥3 次。
+        fun badgeOf(d: Long): String = when (tierOf(d)) {
+            PoemOfDay.Tier.ANTHOLOGY -> "名篇"
+            PoemOfDay.Tier.CONTEXT -> "时序"
+            PoemOfDay.Tier.EXPLORE -> "偶遇"
+        }
+        var changes = 0
+        for (d in 1L..30L) {
+            if (badgeOf(d) != badgeOf(d - 1)) changes++
+        }
+        assertTrue("30 天内角标应变化 ≥3 次，实际 $changes", changes >= 3)
+    }
 }

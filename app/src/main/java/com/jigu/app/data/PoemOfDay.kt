@@ -191,16 +191,19 @@ object PoemOfDay {
                 if (p != null) {
                     val why = when {
                         themes.isNotEmpty() -> "名篇·按你的偏好"
-                        curTerm != null -> "$curTerm·名篇"
-                        else -> "名篇"
+                        else -> "历代选本公认的佳作"
                     }
-                    return Result(p, curTerm, why)
+                    // D-087：badge 曾固定返回 curTerm（节气名）→ 15 天都是「大雪」，
+                    // 用户明确反馈「好长时间都显示这个」。改为体现**当天档位**，
+                    // 让角标本身有信息量（今天是名篇/情境/偶遇），节气则退到 why。
+                    return Result(p, TIER_BADGE_ANTHOLOGY, why)
                 }
             }
             Tier.EXPLORE -> {
                 val p = db.exploreAtOffset(today.toEpochDay().toInt())
                 if (p != null) {
-                    return Result(p, curTerm, "偶遇")
+                    val why = if (curTerm != null) "$curTerm·换个口味" else "不常读到的角落"
+                    return Result(p, TIER_BADGE_EXPLORE, why)
                 }
             }
             Tier.CONTEXT -> {
@@ -208,17 +211,34 @@ object PoemOfDay {
             }
         }
         val poem = atOffset(absIndex(today, n)) ?: return null
-        val why = when {
-            themes.isNotEmpty() -> "按你的题材偏好"
-            curTerm != null -> "$curTerm·时序"
-            else -> null
+        // D-087：情境档角标改为「时序」+ 节气/偏好移入 why，避免 15 天都是同一个节气名。
+        val ctxWhy = buildString {
+            if (themes.isNotEmpty()) {
+                append("按你的题材偏好")
+                if (curTerm != null) append(" · ").append(curTerm)
+            } else if (curTerm != null) {
+                append("$curTerm·时序")
+            } else {
+                append("时序流转")
+            }
         }
-        // 角标仍展示当前所在节气，让普通日子也有时序感
-        return Result(poem, curTerm, why)
+        return Result(poem, TIER_BADGE_CONTEXT, ctxWhy)
     }
 
     /** D-080 三档池 */
     enum class Tier { ANTHOLOGY, CONTEXT, EXPLORE }
+
+    /**
+     * 档位角标（D-087）。
+     *
+     * **为什么改**：三档池改造后三个分支都返回 `curTerm`（节气名），
+     * 而节气一持续就是 15 天——用户反馈「好长时间都显示今日·大雪」。
+     * 角标本该每天有变化（原是节日/天气/偏好/节气四种），退化成只剩节气。
+     * 现改为体现**当天档位**，角标本身就有信息量，节气则移入 why（今日注）。
+     */
+    private const val TIER_BADGE_ANTHOLOGY = "名篇"
+    private const val TIER_BADGE_CONTEXT = "时序"
+    private const val TIER_BADGE_EXPLORE = "偶遇"
 
     private fun absIndex(date: LocalDate, size: Int): Int =
         ((date.toEpochDay() % size + size) % size).toInt()
