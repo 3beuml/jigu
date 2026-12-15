@@ -2033,3 +2033,26 @@
   **只有 JiguCalendar 需要调用方自己 load，这是它独有的隐患，现已根治。**
 - **验证**：初始化链路 6 项检查全过（manifest 指向、类存在、继承、load 调用、
   onCreate 位置、类名一致）；**100 个测试全过**；APK 构建正常。
+
+## D-095 诗历日志语义：widget/推送不该算「已读」（2026-12-15，深度审计发现）
+
+- **问题**：`PoemOfDay.pick()` 会调 `logShown()` 写「每日一句」诗历时间线。
+  但 **widget 每 30 分钟刷新一次**、**推送 Worker 每天也会调**——
+  它们**不是「用户打开 App」的行为**，却会把当天记为已读，
+  **污染诗历**（用户没看也留下记录，且反复覆盖）。
+- **修复**：`PoemOfDay` 拆成两个入口：
+  | 方法 | 行为 | 使用方 |
+  |---|---|---|
+  | `pick()` | 算 + **写日志** | 今日页（用户真的在看） |
+  | `preview()`（新） | **只算不写** | Widget / 推送 Worker |
+- **调用点分配**（已核验）：
+  - `TodayScreen` → `pick()` ✅（写日志，保证诗历有记录）
+  - `TodayWidget` → `preview()` ✅
+  - `DailyPush` → `preview()` ✅
+- **测试**：新增 `LogSemanticsTest`（4 个）——静态读源码断言
+  「preview 只算不记」「widget/推送不得用 pick」「今日页必须用 pick」。
+  **共 104 个测试全过**。
+- **审计顺带确认**（无需改）：
+  - WorkManager 经 `androidx.startup.InitializationProvider` 自动初始化 ✅
+  - 4 个 DAO 都正确传入 `awaitData()` ✅
+  - Widget/Worker 异常处理完备（`runCatching` 包裹）✅

@@ -85,7 +85,11 @@ class DailyPoemWorker(
             return@withContext Result.success()
         }
         WeatherService.refreshAsync(context) // 天气城市已配置才联网
-        val result = runCatching { PoemOfDay.pick(context, PoemsDb.get(context), LocalDate.now()) }.getOrNull()
+        // D-095：用 preview 而非 pick——推送只是「通知里展示」，
+        // 用户未必点开，不应算作当天已读写入诗历时间线。
+        val result = runCatching {
+            PoemOfDay.preview(context, PoemsDb.get(context), LocalDate.now())
+        }.getOrNull()
             ?: return@withContext Result.success()
         val poem = result.poem
         val line = poem.famousLine.ifBlank { poem.paragraphs.firstOrNull().orEmpty() }

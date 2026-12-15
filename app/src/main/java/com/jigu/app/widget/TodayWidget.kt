@@ -46,7 +46,9 @@ class TodayWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = withContext(Dispatchers.IO) {
-            runCatching { PoemOfDay.pick(context, PoemsDb.get(context), LocalDate.now()) }.getOrNull()
+            // D-095：用 preview 而非 pick——widget 每 30 分钟刷新一次，
+            // 不是「用户打开 App」的行为，不应写入诗历「每日一句」时间线。
+            runCatching { PoemOfDay.preview(context, PoemsDb.get(context), LocalDate.now()) }.getOrNull()
         }
         // D-091（调研 S4）：widget 徽标位从「档位角标（名篇/时序/偶遇）」改为**候名**。
         // 理由：桌面是「不打开 App 也能看见」的位置，放「虎始交」「荔挺出」这类

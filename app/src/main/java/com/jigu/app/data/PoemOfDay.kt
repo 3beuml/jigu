@@ -33,6 +33,19 @@ object PoemOfDay {
         return r
     }
 
+    /**
+     * 只算不记（D-095）。
+     *
+     * **为什么需要**：`pick()` 会写「每日一句」日志（诗历时间线）。
+     * 但桌面 **widget 每 30 分钟刷新一次**、推送 Worker 每天也会调——
+     * 它们**不是用户打开 App 的行为**，却会把当天记为「已读」，
+     * 污染诗历时间线（用户没看也会留下记录）。
+     *
+     * widget / Worker 应使用本方法；只有今日页（用户真的在看）才用 [pick]。
+     */
+    fun preview(context: Context, db: PoemsDb, today: LocalDate): Result? =
+        computePick(context, db, today)
+
     private fun computePick(context: Context, db: PoemsDb, today: LocalDate): Result? {
         val swap = context.getSharedPreferences("jigu_prefs", android.content.Context.MODE_PRIVATE)
             .getInt("swap_${today.toEpochDay()}", 0)
