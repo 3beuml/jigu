@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.glance.appwidget.updateAll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -107,6 +108,15 @@ class MainActivity : ComponentActivity() {
                 JiguCalendar.load(this@MainActivity)
                 PoemsDb.get(this@MainActivity) // 触发首启拷库
                 term = JiguCalendar.currentTerm(java.time.LocalDate.now())
+                // D-091：刷新桌面 widget。
+                // 原来 widget 只靠 updatePeriodMillis（30 分钟）被动刷新，
+                // 且**跨天后可能仍显示昨天的诗/候名**（系统节流时更久）。
+                // 应用启动时主动刷一次，保证桌面与 App 内一致。
+                runCatching {
+                    // updateAll 是 GlanceAppWidget 的顶层扩展函数（GlanceAppWidgetKt），
+                    // 需 import androidx.glance.appwidget.updateAll（见文件顶部）
+                    com.jigu.app.widget.TodayWidget().updateAll(this@MainActivity)
+                }
                 // 每日推送（用户设定时刻，默认 07:30，可关）+ 通知权限（Android 13+ 运行时申请）
                 if (JiguSettings.pushEnabled(this@MainActivity)) {
                     DailyPush.schedule(

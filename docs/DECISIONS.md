@@ -1955,3 +1955,20 @@
   - → **widget 显示候名已无障碍**，可作为后续项实施。
 - **测试**：新增 `PushModeTest`（6 个）锁推送频率边界（候首日判定、15 天内只推 3 次、
   一年约 72 条、默认档语义、数据缺失兜底、SOLAR 显著少于 DAILY），**共 92 个测试全过**。
+
+## D-091 桌面 widget 显示七十二候 + 启动刷新（2026-12-15，调研 S4 落地）
+
+- **改动**（`TodayWidget.kt`）：
+  - 徽标位从「档位角标（名篇/时序/偶遇）」改为**候名**（如「大雪·虎始交」）。
+    无候名时退回档位角标（年份超出 calendar.json 范围时的兜底）。
+  - 理由：桌面是「不打开 App 也能看见」的位置，放物候比放档位词更有内容感，
+    呼应「把诗送进生活，而不是把用户拉进 App」。
+  - **字体障碍已扫清**（D-090 实测）：161 个候名字符在文楷子集里 100% 有字形。
+- **顺带修一个隐患**：原来 **App 启动时从不主动刷新 widget**，只靠
+  `updatePeriodMillis`（30 分钟）被动刷新——系统节流时会拖更久，
+  **跨天后可能仍显示昨天的诗/候名**。现启动时 `TodayWidget().updateAll(context)` 主动刷一次。
+- **踩坑记录**：Glance 1.1.1 的 `updateAll` 是 `GlanceAppWidget` 的**顶层扩展函数**
+  （在 `GlanceAppWidgetKt`，签名为 `updateAll(GlanceAppWidget, Context)`），
+  不是 `GlanceAppWidget` 的成员方法，也不是 `androidx.glance.appwidget.updateAll<Widget>(ctx)`
+  泛型形式——必须 `import androidx.glance.appwidget.updateAll` 后用 `widget.updateAll(ctx)`。
+- **验证限制**：widget 需要装到真机并在桌面添加才能看效果，本轮设备离线**未做真机验证**。
