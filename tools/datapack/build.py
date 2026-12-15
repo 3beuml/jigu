@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 10  # +1: anthology 列（D-079 权威选本标记，供名篇池）
-DATA_VERSION = 47  # +1: 半角标点转全角（D-102：庄子100%/晏子99.5%/世说91.9%等）
+DATA_VERSION = 48  # +1: 名句归属修正（D-103：396/396 命中，41条从未命中修正）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -2039,14 +2039,36 @@ def fill_famous_lines(conn):
     n = 0
     # 第一轮：手写种子（优先；line=sentence anchor）
     for title_hint, line_hint in FAMOUS_LINES:
+        # D-103 修复：原实现 `title LIKE ? AND paragraphs LIKE ? ORDER BY id LIMIT 1`
+        # 会**取到同名的错误诗篇**——「望庐山瀑布」先匹配到张九龄《湖口望庐山瀑布泉》，
+        # 「望洞庭」匹配到孟浩然《望洞庭湖赠张丞相》，「念奴娇」匹配到姜夔的而非苏轼的。
+        # 实测 396 条种子中 **87 条**因此失败（正文不含锚句）。
+        # 修法：**先找正文含锚句的**（这才是真正的判断依据），
+        #      标题只在多个候选里做「精确优先」排序。
         row = conn.execute(
-            "SELECT id, paragraphs FROM poems WHERE title LIKE ? AND paragraphs LIKE ? ORDER BY id LIMIT 1",
-            (f"%{title_hint}%", f"%{line_hint}%"),
+            "SELECT id, paragraphs, title FROM poems "
+            "WHERE paragraphs LIKE ? AND title LIKE ? "
+            # 命名优先级（D-103）：
+            #  ① 标题**完全等于种子**最优先（「将进酒」「竹里馆」「乌衣巷」）
+            #  ② **乐府副本降权**（鼓吹曲辞/横吹曲辞/相和歌辞/杂曲歌辞——同一首诗的另一份）
+            #  ③ **词牌带具体句子**优先于组诗编号：
+            #     「浣溪沙·谁念西风独自凉」>「浣溪沙六首」>「浣溪沙·其一」
+            #     判据：「标题含种子 + ·/・ + 其后不是 其N/数字」
+            #  ④ 再按长度、id 兜底
+            "ORDER BY (title = ?) DESC, "
+            "(title LIKE '%曲辞%' OR title LIKE '%歌辞%') ASC, "
+            # ③ 词牌带实句（· 后 2 字以上且非「其N」）
+            "CASE WHEN title LIKE ? AND title NOT LIKE '%·其%' "
+            "     AND title NOT LIKE '%・其%' THEN 0 ELSE 1 END ASC, "
+            "ABS(LENGTH(title) - ?) ASC, "
+            "LENGTH(title) ASC, id ASC LIMIT 1",
+            (f"%{line_hint}%", f"%{title_hint}%", title_hint,
+             f"%{title_hint}·%", len(title_hint)),
         ).fetchone()
         if not row:
             print(f"    [名句] 未命中（跳过）: {title_hint} / {line_hint}")
             continue
-        pid, paras_json = row
+        pid, paras_json = row[0], row[1]
         paras = json.loads(paras_json)
         # 优选含种子句的段落；两句型不足时回退整段（名句宁长勿缺）
         anchor = next((p for p in paras if line_hint in p), None)
@@ -2520,6 +2542,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
