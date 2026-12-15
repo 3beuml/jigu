@@ -133,7 +133,8 @@ object PoemOfDay {
             db.calendarPoemIds("solar_term", curTerm).takeIf { it.isNotEmpty() }
                 ?.let { ids ->
                     db.poemById(ids[absIndex(today, ids.size)])?.let {
-                        return Result(it, curTerm, "$curTerm·候物")
+                        // D-087：角标用「应时」而非节气名（节气 15 天不变），节气入 why
+                        return Result(it, "应时", "$curTerm·候物")
                     }
                 }
         }
@@ -161,7 +162,9 @@ object PoemOfDay {
             db.curatedByFollowed(followed).takeIf { it.isNotEmpty() }
                 ?.let { list ->
                     val p = list[absIndex(today, list.size)]
-                    return Result(p, curTerm, "你关注的诗人")
+                    // D-087：角标改为「关注」而非节气名——这条每 5 天才触发，
+                    // 若用 curTerm 会让角标零星跳回「大雪」，与档位角标不一致。
+                    return Result(p, "关注", "你关注的诗人")
                 }
         }
         // ===================================================================
