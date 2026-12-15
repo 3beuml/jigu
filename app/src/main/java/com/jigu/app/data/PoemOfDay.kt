@@ -91,12 +91,19 @@ object PoemOfDay {
                 }
             }
             if (p != null) {
+                // D-087：换一首的角标也跟档位走（此前用 term=节气名，会与三档池角标不一致，
+                // 且节气 15 天不变——用户换一首后角标又变回「大雪」）
+                val tierBadge = when (swapTier) {
+                    Tier.ANTHOLOGY -> TIER_BADGE_ANTHOLOGY
+                    Tier.EXPLORE -> TIER_BADGE_EXPLORE
+                    Tier.CONTEXT -> TIER_BADGE_CONTEXT
+                }
                 val tierLabel = when (swapTier) {
                     Tier.ANTHOLOGY -> "名篇"
                     Tier.EXPLORE -> "偶遇"
                     Tier.CONTEXT -> if (themes.isNotEmpty()) "按你的偏好" else "时序"
                 }
-                return Result(p, term, "$tierLabel·换的第 $swap 句")
+                return Result(p, tierBadge, "$tierLabel·换的第 $swap 句")
             }
         }
         val festival = JiguCalendar.festival(today)
