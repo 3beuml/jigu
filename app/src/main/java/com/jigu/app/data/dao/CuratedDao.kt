@@ -43,13 +43,32 @@ class CuratedDao(
      */
     private val NOT_NONLIT = "IFNULL(p.type,'') != 'nonlit'"
 
+    /** 情境档里「整类保留」的经典小类（体量小、质量稳） */
+    private val CURATED_CLASSICS = setOf(
+        Categories.SHIJING, Categories.CHUCI, Categories.LUNYU,
+        Categories.SISHU, Categories.QIANJIASHI, Categories.GUSHI19,
+    )
+
+    /**
+     * 情境档（个性化主力，占今日推送 35%）。
+     *
+     * **D-096 修正**：此前实测该池 **汉魏占 80.2%、名篇率仅 9.3%、无名氏 22.9%**——
+     * 因为 `CURATED_CATS` 里含 `han_wei`，把 **5,462 首汉魏诗整类**放了进来。
+     * 结果情境档推出「孔德绍《登白马山护明寺诗》」「伍辑之《春芳诗》」这类冷门诗，
+     * **等于用户最初抱怨的「汉魏霸屏」问题在情境档完全没解决**。
+     *
+     * 调整：**汉魏不再整类纳入**，只保留其中「有名篇标记/有名句或有具名作者且有名气」的作品。
+     * 其余 6 类（诗经/楚辞/论语/四书/千家诗/古诗十九首）保留——它们是经典，体量也小。
+     */
     private val CURATED_WHERE =
         "(p.anthology != '' " +
             "OR EXISTS (SELECT 1 FROM famous_lines f WHERE f.poem_id = p.id) " +
-            "OR p.category IN (${Categories.sqlIn(Categories.CURATED_CATS)}) " +
+            // 经典小类整类保留（诗经 305 / 楚辞 65 / 千家诗 226 / 古诗十九首 19 等，共约 650 首）
+            "OR p.category IN (${Categories.sqlIn(CURATED_CLASSICS)}) " +
+            // 汉魏：只留有名气且有具名作者的（排除 5,462 首整类涌入 + 无名氏歌辞）
             "OR (p.category = 'han_wei' " +
-            // 汉魏只留有名气或有具名作者的——无名氏宗教歌辞（太上皇老君哀歌等）不上今日页
-            "    AND (p.popularity > 0 OR IFNULL(a.name,'') NOT IN ('', '无名氏', '佚名')))" +
+            "    AND p.popularity > 0 " +
+            "    AND IFNULL(a.name,'') NOT IN ('', '无名氏', '佚名'))" +
             ") AND $NOT_NONLIT AND p.category IN (" +
             Categories.sqlIn(Categories.POETRY_PICK) + ",'han_wei','qianjiashi','gushi19','gushiyuan')"
 
