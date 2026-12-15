@@ -28,6 +28,48 @@ object JiguSettings {
 
     private const val KEY_PUSH = "push_enabled"
 
+    // ---------- 推送频率档位（D-090 / 调研 S5）----------
+    /**
+     * 推送频率：
+     *  - [DAILY]      每天一条（**默认**，汲古核心价值「一天一首诗」）
+     *  - [SOLAR_ONLY] 只在节气交节日与候更替日推（每 5 天最多一条）
+     *
+     * **为什么加**：调研发现参照产品（岁时记）「每五天最多一条，文案即内容，不做营销推送」。
+     * 汲古的每日一首是核心，但应该给「觉得被打扰」的用户一个出口——
+     * 而不是只能整个关掉推送（关掉就彻底失去了）。
+     */
+    enum class PushMode { DAILY, SOLAR_ONLY }
+
+    fun pushMode(context: Context): PushMode {
+        val v = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_PUSH_MODE, null)
+        return if (v == PushMode.SOLAR_ONLY.name) PushMode.SOLAR_ONLY else PushMode.DAILY
+    }
+
+    fun setPushMode(context: Context, mode: PushMode) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_PUSH_MODE, mode.name).apply()
+    }
+
+    private const val KEY_PUSH_MODE = "push_mode"
+
+    /**
+     * 今天是否是「值得推送的日子」——SOLAR_ONLY 档的判定。
+     *
+     * 判据：**交节日** 或 **候更替日**（距交节 0/5/10 天，即每候第一天）。
+     * 这样 SOLAR_ONLY 档每 5 天最多一条，一年约 72 条（对齐七十二候）。
+     *
+     * @return true 表示今天该推
+     */
+    fun isSolarPushDay(date: java.time.LocalDate): Boolean {
+        // 由调用方传入 JiguCalendar 的数据；这里只做纯日期判断
+        val start = JiguCalendar.currentTermStart(date) ?: return true   // 数据缺失 → 退回每天推
+        val daysIn = java.time.temporal.ChronoUnit.DAYS.between(start, date).toInt()
+        // 交节日(0) 或 每候首日(5,10)
+        return daysIn % 5 == 0
+    }
+
+
     // ---------- 今日诗偏好（D-030）：题材多选，逗号分隔存储 ----------
     private const val KEY_THEMES = "pref_themes"
 

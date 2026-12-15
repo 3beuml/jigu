@@ -61,6 +61,8 @@ fun MineScreen(
     var version by remember { mutableStateOf("…") }
     var favCount by remember { mutableIntStateOf(0) }
     var pushOn by remember { mutableStateOf(JiguSettings.pushEnabled(context)) }
+    // D-090：推送频率档位（每天 / 只在节气与候更替）
+    var pushMode by remember { mutableStateOf(JiguSettings.pushMode(context)) }
     var pushHour by remember { mutableIntStateOf(JiguSettings.pushHour(context)) }
     var pushMinute by remember { mutableIntStateOf(JiguSettings.pushMinute(context)) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -140,6 +142,41 @@ fun MineScreen(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable(onClick = { showTimePicker = true }),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            // D-090（调研 S5）：推送频率档位。
+            // 默认「每天」是汲古核心价值；「只在节气」给觉得被打扰的用户一个出口——
+            // 比直接关掉推送好（关掉就彻底失去了）。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("推送频率", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = when (pushMode) {
+                            JiguSettings.PushMode.DAILY -> "每天一首，跟着日子读"
+                            JiguSettings.PushMode.SOLAR_ONLY -> "只在节气与物候更替时（约每 5 天一条）"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = if (pushMode == JiguSettings.PushMode.DAILY) "每天" else "节气",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable {
+                        val next = if (pushMode == JiguSettings.PushMode.DAILY) {
+                            JiguSettings.PushMode.SOLAR_ONLY
+                        } else {
+                            JiguSettings.PushMode.DAILY
+                        }
+                        pushMode = next
+                        JiguSettings.setPushMode(context, next)
+                    },
                 )
             }
             Spacer(Modifier.height(14.dp))

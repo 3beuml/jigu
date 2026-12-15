@@ -74,6 +74,13 @@ class DailyPoemWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val context = applicationContext
         if (!DailyPush.hasPermission(context)) return@withContext Result.success()
+        // D-090（调研 S5）：SOLAR_ONLY 档只在交节日与候更替日推，每 5 天最多一条。
+        // 注意：WorkManager 照常每天唤醒，这里只是「不 notify」，保证切回 DAILY 立即可用。
+        if (JiguSettings.pushMode(context) == JiguSettings.PushMode.SOLAR_ONLY &&
+            !JiguSettings.isSolarPushDay(LocalDate.now())
+        ) {
+            return@withContext Result.success()
+        }
         WeatherService.refreshAsync(context) // 天气城市已配置才联网
         val result = runCatching { PoemOfDay.pick(context, PoemsDb.get(context), LocalDate.now()) }.getOrNull()
             ?: return@withContext Result.success()
