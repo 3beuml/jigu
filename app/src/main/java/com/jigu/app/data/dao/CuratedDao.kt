@@ -357,7 +357,17 @@ class CuratedDao(
      * 若直接全库随机，仍会被宋诗淹没且容易推到极冷门的应酬诗。
      * 分层后每朝代等量 → 南朝梁/晋这类冷门朝代有固定配额，唐/宋为主要来源但不独占。
      *
-     * 抽样用固定种子按 id 排序取前 N（可复现），再整体洗牌。
+     * **D-097 修正抽样顺序**：原实现 `ORDER BY p.id LIMIT 60` 取的是「最早入库的 60 首」，
+     * 实测导致探索档 **popularity=0 占 98%、名篇率仅 3.5%**——
+     * 抽到「北魏节闵帝元恭《诗》」「北齐郑公超《送庖羽骑抱诗》」这类冷门。
+     *
+     * **为什么不能只靠 popularity**：实测 `popularity` 只覆盖唐（35,019）和宋（118,001），
+     * 其余 **27 个朝代的 popularity 几乎全为 0**——对这些朝代该条件完全失效。
+     *
+     * 新排序（三级，全部可跨朝代生效）：
+     *   1. **名篇标记**（anthology，632 首，权威选本）
+     *   2. **作者在库内作品数**（≥5 首说明是重要诗人；无名氏/佚名排后）
+     *   3. **稳定散列**打散（不用 id 序，避免总取同一批）
      */
     fun exploreOrder(): List<Int> {
         awaitData()
@@ -371,8 +381,14 @@ class CuratedDao(
         val picked = mutableListOf<Pair<Int, String>>()
         for (era in eras) {
             rdb().rawQuery(
-                "SELECT p.id FROM poems p WHERE $CURATED_WHERE_BASE AND IFNULL(p.era,'') = ? " +
-                    "ORDER BY p.id LIMIT ?",
+                "SELECT p.id FROM poems p LEFT JOIN authors a ON a.id = p.author_id " +
+                    "WHERE $CURATED_WHERE_BASE AND IFNULL(p.era,'') = ? " +
+                    // ① 名篇优先 ② 作者作品数≥5（重要诗人）优先 ③ 有名气优先 ④ 稳定散列
+                    "ORDER BY (p.anthology = ''), " +
+                    "((SELECT COUNT(*) FROM poems p2 WHERE p2.author_id = p.author_id) < 5), " +
+                    "IFNULL(a.name,'') IN ('', '无名氏', '佚名'), " +
+                    "(p.popularity > 0) DESC, " +
+                    "(p.id * 2654435761) % 1000000 LIMIT ?",
                 arrayOf(era, EXPLORE_PER_ERA.toString()),
             ).use { c ->
                 while (c.moveToNext()) picked.add(c.getInt(0) to era)
