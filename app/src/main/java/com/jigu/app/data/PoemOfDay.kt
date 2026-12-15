@@ -298,4 +298,30 @@ object PoemOfDay {
                 .toList()
         }.getOrDefault(emptyList())
     }
+
+    /**
+     * 往年今天（D-092 / 调研 S6）。
+     *
+     * 找出与 [today] **同月同日**、但年份更早的记录（最多回溯 2 年，
+     * 因为 LOG_CAP=730 正好覆盖两年）。
+     *
+     * **设计取舍**：
+     *  - **不做推送提醒**——会与「今天有新诗」的语义冲突（调研明确红线）
+     *  - 只在诗历页内展示，且**只在与今天同月同日时显示**，平时完全不出现
+     *  - 没有往年记录时返回空列表（不显示空壳）
+     *
+     * @return 往年同日的记录，按年份倒序（最近的年份在前）
+     */
+    fun onThisDayPast(context: Context, today: LocalDate): List<LogEntry> =
+        history(context).filter {
+            it.date.monthValue == today.monthValue &&
+                it.date.dayOfMonth == today.dayOfMonth &&
+                it.date.year < today.year
+        }.sortedByDescending { it.date.year }
+
+    /** 判断某一条记录是否是「往年今天」（供列表条目标注用）。 */
+    fun isFromPreviousYear(entryDate: LocalDate, today: LocalDate): Boolean =
+        entryDate.monthValue == today.monthValue &&
+            entryDate.dayOfMonth == today.dayOfMonth &&
+            entryDate.year < today.year
 }

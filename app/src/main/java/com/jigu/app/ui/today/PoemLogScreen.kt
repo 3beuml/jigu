@@ -93,6 +93,15 @@ fun PoemLogScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
         entries.withIndex().associate { (i, pair) -> pair.first.date to i }
     }
 
+    /**
+     * D-092（调研 S6）：往年今天。
+     * 只在「确实有往年同日记录」时出现；不做推送提醒（调研明确红线）。
+     */
+    val pastSameDay = remember(entries) {
+        val today = LocalDate.now()
+        entries.filter { (e, _) -> PoemOfDay.isFromPreviousYear(e.date, today) }
+    }
+
     // 可浏览范围：最早一条记录所在月 ~ 本月（不让人翻进无边无际的空月份）
     val thisMonth = YearMonth.now()
     val minMonth = remember(loggedDates) {
@@ -160,6 +169,53 @@ fun PoemLogScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(20.dp),
                         )
+                    }
+                }
+                // D-092（调研 S6）：往年今天——只在「确实有往年同日记录」时出现。
+                // 设计取舍：**不做推送提醒**（会与「今天有新诗」语义冲突），只在此页展示。
+                if (pastSameDay.isNotEmpty()) {
+                    item(key = "on-this-day") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                "往年今日",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            pastSameDay.forEach { (e, p) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpen(p.id) }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "${e.date.year} 年",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = p.title.take(14),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "${p.author}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 entries.forEachIndexed { index, (e, p) ->
