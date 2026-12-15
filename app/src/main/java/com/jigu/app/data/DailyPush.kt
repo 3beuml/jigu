@@ -74,6 +74,12 @@ class DailyPoemWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val context = applicationContext
         if (!DailyPush.hasPermission(context)) return@withContext Result.success()
+        // ⚠️ 必须先加载节气数据：Worker 是**独立进程入口**，可能被系统单独唤醒
+        // （App 未打开 / 重启后），此时 JiguCalendar 内存缓存为空 →
+        // currentTermStart 返回 null → isSolarPushDay 退回「每天推」、
+        // PoemOfDay 的节气/候相关分支全部失效。
+        // 这个坑在 widget 侧同样存在（D-091 已修）。
+        runCatching { JiguCalendar.load(context) }
         // D-090（调研 S5）：SOLAR_ONLY 档只在交节日与候更替日推，每 5 天最多一条。
         // 注意：WorkManager 照常每天唤醒，这里只是「不 notify」，保证切回 DAILY 立即可用。
         if (JiguSettings.pushMode(context) == JiguSettings.PushMode.SOLAR_ONLY &&

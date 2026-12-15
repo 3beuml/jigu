@@ -54,6 +54,11 @@ class TodayWidget : GlanceAppWidget() {
         // 字体已验证：161 个候名字符在文楷子集里 100% 有字形（D-090）。
         val hou = withContext(Dispatchers.IO) {
             runCatching {
+                // ⚠️ 必须先在 widget 进程里 load 一次：
+                // JiguCalendar 是内存单例，App 进程加载过不代表 widget 进程也加载过。
+                // widget 可能被系统独立唤醒（重启后 / 桌面刷新），此时 solarTerms 为空，
+                // currentTerm 返回 null → 候名永远显示不出来。
+                JiguCalendar.load(context)
                 val today = LocalDate.now()
                 SolarTermHou.label(
                     JiguCalendar.currentTerm(today),

@@ -1988,3 +1988,24 @@
 - **边界测试重点**：闰年 2-29（2024-02-29 vs 2026-02-28 不应命中）、
   跨年（12-31 vs 1-1）、同年同日（不算「往年」）。
 - **测试**：新增 `OnThisDayTest`（8 个），**共 100 个测试全过**——正好 100。
+
+## D-093 独立进程入口漏加载节气数据（2026-12-15，自查发现）
+
+- **问题**：`JiguCalendar` 是**内存单例**（`@Volatile loaded` 标志），
+  但 **Widget 与 WorkManager Worker 会在 App 未打开时被系统独立唤醒**——
+  此时进程是全新的，`solarTerms` 为空，`currentTerm()` 返回 null。
+- **影响面**（自查逐个审计后确认）：
+  | 入口 | 后果 |
+  |---|---|
+  | **TodayWidget** | 候名永远显示不出来（D-091 刚加的功能直接失效） |
+  | **DailyPush Worker** | `isSolarPushDay()` 拿不到交节日期 → SOLAR_ONLY 档退回「每天推」；`PoemOfDay` 的节气/候分支全部失效 |
+  | MainActivity → TodayScreen | ✅ 无问题（Activity 启动时已 load） |
+- **修复**：两处独立入口在**使用节气数据之前**显式 `JiguCalendar.load(context)`：
+  - `TodayWidget.provideGlance` 的 IO 块内（D-091 同批）
+  - `DailyPoemWorker.doWork` 开头（D-090 同批遗漏）
+- **审计方法**（写脚本扫描所有 `CoroutineWorker`/`GlanceAppWidget`/`BroadcastReceiver`/`Service`
+  入口，检查是否「用了 JiguCalendar 但没 load」）——现在两个入口均 ✅。
+- **教训**：这是**静态单例 + 多进程入口**的典型坑。
+  今后新增任何独立入口（widget 变体、快捷方式、Tile、通知 action），
+  都必须自查是否需要在入口处 `load()`。
+- **验证限制**：需要真机触发「App 未打开时的 widget 刷新」才能确认，设备离线未做。
