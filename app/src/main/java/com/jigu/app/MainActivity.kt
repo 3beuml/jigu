@@ -379,6 +379,8 @@ fun JiguApp() {
                     highlight = back.arguments?.getString("hl") ?: "",
                     onBack = { nav.popBackStack() },
                     onOpen = openDetail,
+                    // D-100：详情页补收藏/做卡片（原来从搜索/书库/诗历点进来是死路）
+                    onCard = { pid -> nav.navigate("card/$pid") },
                 )
             }
         }

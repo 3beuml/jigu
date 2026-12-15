@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -61,10 +63,26 @@ import com.jigu.app.ui.theme.SemanticColors
  *  批11：赏画体系整体拆除（用户定案美术搁置）——正文背景画、赏画行、鉴赏入口已移除。
  *  highlight（D-043 R1）：名句搜索直达时高亮命中的句/段（竖排模式暂不标记）。 */
 @Composable
-fun DetailScreen(id: Int, onBack: () -> Unit, onOpen: (Int) -> Unit, highlight: String = "") {
+fun DetailScreen(
+    id: Int,
+    onBack: () -> Unit,
+    onOpen: (Int) -> Unit,
+    highlight: String = "",
+    // D-100：详情页补收藏/做卡片/作者跳转——原来从搜索、书库、诗历点进来是死路
+    onCard: (Int) -> Unit = {},
+    onOpenAuthor: (Int) -> Unit = {},
+) {
     val context = LocalContext.current
     var poem by remember { mutableStateOf<PoemsDb.Poem?>(null) }
     var related by remember { mutableStateOf<List<PoemsDb.Poem>>(emptyList()) }
+    // D-100：收藏状态（切换后靠版本号触发重算）
+    var favVersion by remember { mutableStateOf(0) }
+    val isFav = remember(poem, favVersion) {
+        runCatching {
+            val cur = poem
+            cur != null && PoemsDb.get(context).favoriteIds().contains(cur.id)
+        }.getOrDefault(false)
+    }
     // 赏析层（D-066）：注释 / 公版评点
     var anno by remember { mutableStateOf<PoemsDb.Annotations?>(null) }
     var vertical by rememberSaveable { mutableStateOf(false) }
@@ -146,6 +164,23 @@ fun DetailScreen(id: Int, onBack: () -> Unit, onOpen: (Int) -> Unit, highlight: 
             val cur0 = poem
             if (cur0 != null && !vertical && cur0.category in PROSE_CATEGORIES && cur0.paragraphs.size > 2) {
                 TextButton2(text = "段落") { showParaSheet = true }
+            }
+            // D-100：详情页补收藏/做卡片。
+            // 原来详情页只有「返回 / 横竖排 / 段落」——从搜索、书库、诗历点进来的每一首
+            // 都**无法收藏、无法做卡片**，只能退回今日页碰运气。这是明显的功能死路。
+            cur0?.let { cur ->
+                IconButton(onClick = {
+                    PoemsDb.get(context).toggleFavorite(cur.id)
+                    favVersion += 1
+                }) {
+                    Icon(
+                        if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = if (isFav) "取消收藏" else "收藏",
+                        tint = if (isFav) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton2(text = "做卡片") { onCard(cur.id) }
             }
         }
 
