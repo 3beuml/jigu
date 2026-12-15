@@ -222,10 +222,15 @@ object PoemOfDay {
         }
         val poem = atOffset(absIndex(today, n)) ?: return null
         // D-087：情境档角标改为「时序」+ 节气/偏好移入 why，避免 15 天都是同一个节气名。
+        // D-089：why 里的节气进一步细化为**七十二候**（每 5 天一变），
+        //        时间分辨率从 15 天 → 5 天。见 SolarTermHou。
+        val houLabel = SolarTermHou.label(curTerm, today, JiguCalendar.currentTermStart(today))
         val ctxWhy = buildString {
             if (themes.isNotEmpty()) {
                 append("按你的题材偏好")
-                if (curTerm != null) append(" · ").append(curTerm)
+                if (houLabel != null) append(" · ").append(houLabel)
+            } else if (houLabel != null) {
+                append(houLabel)
             } else if (curTerm != null) {
                 append("$curTerm·时序")
             } else {

@@ -88,14 +88,35 @@ class DailyPoemWorker(
         )
         val notification = NotificationCompat.Builder(context, DailyPush.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(result.badge?.let { "今日 · $it" } ?: "汲古 · 今日一首")
-            .setContentText("${poem.title} ｜ $line")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$line\n—— ${poem.author}《${poem.title}》"))
+            // D-089（调研 S2，D-052 早已决议但代码未改）：
+            // 原标题是「汲古 · 今日一首」——锁屏第一眼看到的是品牌，不是诗。
+            // 现改为**诗句本身作标题**（截 20 字），品牌退到正文，符合
+            // 「把诗送进生活，而不是把用户拉进 App」的定位。
+            .setContentTitle(line.take(20))
+            .setContentText(
+                buildString {
+                    append(poem.author)
+                    if (poem.title.isNotBlank()) append("《").append(poem.title).append("》")
+                    // why（今日注）作为副标题，解释「为什么是今天」
+                    result.why?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                },
+            )
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    buildString {
+                        append(line).append("\n—— ").append(poem.author)
+                        if (poem.title.isNotBlank()) append("《").append(poem.title).append("》")
+                        result.why?.takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
+                    },
+                ),
+            )
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
+        // D-089：通知 id 改用 epochDay——原来用 poem.id，同一天不同诗会产生多条通知，
+        // 且「换一首」后会残留上一条。按天固定 id 保证每天只有一条最新。
         androidx.core.app.NotificationManagerCompat.from(context)
-            .notify(poem.id, notification)
+            .notify(LocalDate.now().toEpochDay().toInt(), notification)
         Result.success()
     }
 }

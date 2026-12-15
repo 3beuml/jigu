@@ -52,4 +52,13 @@ object JiguCalendar {
     /** 当前所在节气（最近一个已到的交节日）；范围外返回 null */
     fun currentTerm(date: LocalDate): String? =
         termDates.lastOrNull { !it.isAfter(date) }?.let { solarTerms[it] }
+
+    /**
+     * 当前节气的**交节日期**（D-089 七十二候用）。
+     *
+     * 候序需要「距交节几天」，所以除了节气名还要知道它是从哪天开始的。
+     * 范围外返回 null（调用方回退到只显示节气名）。
+     */
+    fun currentTermStart(date: LocalDate): LocalDate? =
+        termDates.lastOrNull { !it.isAfter(date) }
 }
