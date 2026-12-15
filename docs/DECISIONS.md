@@ -2009,3 +2009,27 @@
   今后新增任何独立入口（widget 变体、快捷方式、Tile、通知 action），
   都必须自查是否需要在入口处 `load()`。
 - **验证限制**：需要真机触发「App 未打开时的 widget 刷新」才能确认，设备离线未做。
+
+## D-094 加 Application 统一初始化，根治「忘记 load」（2026-12-15）
+
+- **背景**：D-093 手工在 Widget 与 Worker 里各补了一次 `JiguCalendar.load()`。
+  但那是**逐个补**——今后新增任何入口（快捷方式、Tile、通知 action、widget 变体）
+  都可能再次遗漏。这是「流程靠人记住」的脆弱设计。
+- **根治**：新增 `JiguApplication : Application`，在 `onCreate` 里统一
+  `JiguCalendar.load(this)`，并在 manifest 注册 `android:name=".JiguApplication"`。
+  `Application.onCreate` 会在**任何入口（Activity/Worker/Widget/Receiver）启动之前**执行一次，
+  「忘记 load」这一类问题从结构上被消灭。
+- **保留双保险**：Widget 与 Worker 里的 `load()` 未删——`load` 内部有 `loaded` 标志，
+  重复调用零成本；若将来 manifest 的 `android:name` 被误删，这两个入口仍能正常工作。
+- **命名踩坑**：Application 类**不能叫 `JiguApp`**——`MainActivity.kt:146` 已有同名
+  Composable 函数，Kotlin 里类与函数同名会报 `Conflicting overloads`。改用 `JiguApplication`。
+- **审计结论**（全项目单例排查）：
+  | 单例 | 可变状态 | 安全机制 |
+  |---|---|---|
+  | **JiguCalendar** | 有 | 本次加 Application 兜底 + 两处双保险 |
+  | **ShelfConfig** | 有 | ✅ 天生安全（`load` 是 private，`poetry()/prose()` 内部自动加载） |
+  | **PoemsDb** | 有 | ✅ 天生安全（`get()` 内 `synchronized` 自初始化 + `awaitData()`） |
+  | 其余 11 个 object | 无 | ✅ 无状态天然安全 |
+  **只有 JiguCalendar 需要调用方自己 load，这是它独有的隐患，现已根治。**
+- **验证**：初始化链路 6 项检查全过（manifest 指向、类存在、继承、load 调用、
+  onCreate 位置、类名一致）；**100 个测试全过**；APK 构建正常。
