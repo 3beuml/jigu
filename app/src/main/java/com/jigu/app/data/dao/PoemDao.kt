@@ -43,7 +43,8 @@ class PoemDao(
         "$POEM_SELECT WHERE p.id = ?", arrayOf(id.toString()),
     )
 
-    /** 赏析层（D-066）：一首诗的注释与评点，按 kind 分组、seq 排序。 */
+    /** 赏析层（D-066）：一首诗的评点，按 kind 分组、seq 排序。
+     *  D-105 起数据层只产出 comment（公版评点），notes 恒为空。 */
     fun annotationsFor(poemId: Int): Annotations {
         val rows = rdb().rawQuery(
             "SELECT kind, source, author, body FROM annotations WHERE poem_id = ? ORDER BY seq",

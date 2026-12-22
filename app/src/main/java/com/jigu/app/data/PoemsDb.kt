@@ -345,9 +345,9 @@ class PoemsDb private constructor(context: Context) {
         val workCount: Int,
     )
 
-    /** 赏析条目（D-066 / D-054 决策 3）：注释或公版评点。
-     *  kind = "note"（辞解注释）| "comment"（公版评点，带评者/出处）。
-     *  ⚠️ 不收今人鉴赏文字（D-054 决策 3：只收公版评点）。 */
+    /** 赏析条目（D-066 / D-054 决策 3；**D-105 起只保留公版评点**）。
+     *  kind = "comment"（公版评点，带评者/出处）。
+     *  ⚠️ 不收今人辞解/鉴赏文字——原 kind="note" 的 1,640 条今人辞解已于 D-105 撤出数据层。 */
     data class Annotation(
         val kind: String,
         val source: String,
@@ -355,7 +355,9 @@ class PoemsDb private constructor(context: Context) {
         val body: String,
     )
 
-    /** 一首诗的赏析层，按类型分组（详情页分两栏展示）。 */
+    /** 一首诗的赏析层（详情页展示「评点」）。
+     *  notes 字段保留但**恒为空**（D-105 撤出今人辞解后不再有 note 类），
+     *  仅为将来接入公版注本预留；UI 只渲染 comments。 */
     data class Annotations(
         val notes: List<Annotation>,
         val comments: List<Annotation>,

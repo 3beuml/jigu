@@ -293,6 +293,60 @@ def test_classify_genre():
     print("ok  古文文体 13 类映射")
 
 
+def test_annotations_whitelist():
+    """D-105：annotations 只收公版评点（白名单来源），今人辞解一律丢弃。
+
+    为什么必须锁：2026-12 实测 note 类 1,640 条全是今人辞解
+    （花间集 1,249 + 南唐 372 + 幽梦影 18），非公版。这里用内存库直接跑
+    fill_annotations，断言：
+      - 白名单来源的「X曰：」→ comment ✅
+      - OCR 误识「X日：」也认（幽梦影 18 条）→ comment ✅
+      - 花间集/无源辞解 → 一条都不入库 ❌
+    """
+    import json
+    import sqlite3
+    from build import fill_annotations
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE poems(id INTEGER PRIMARY KEY, category TEXT, notes TEXT)")
+    conn.execute(
+        "CREATE TABLE annotations(id INTEGER PRIMARY KEY, poem_id INTEGER, kind TEXT, "
+        "source TEXT, author TEXT, body TEXT, seq INTEGER)")
+    rows = [
+        # 白名单：幽梦影评点（曰）
+        (1, "youmengying", ["曹秋岳曰：可想见其南面百城时。"]),
+        # 白名单：OCR 误识「日：」也应收为 comment（作者是清人）
+        (2, "youmengying", ["张竹坡日：安得东风夜夜来！"]),
+        # 白名单：近三百年词选（带「评：」前缀）
+        (3, "jinsanbai_ci", ["评：王士祯曰：不著形相，咏物神境。"]),
+        # 非白名单：花间集今人辞解 → 必须丢弃
+        (4, "wudai_ci", ["1.镂玉雕琼--雕刻琼玉。形容刻画工夫。"]),
+        # 非白名单：无源今人辞解 → 必须丢弃
+        (5, "wudai_ci", ["临邛（qiong2）酒：汉代卓文君在临邛卖过酒，后代指美酒。"]),
+        # 现代赏析 → 必须丢弃
+        (6, "youmengying", ["赏析：此诗歌颂了君王的功绩。"]),
+    ]
+    for pid, cat, notes in rows:
+        conn.execute("INSERT INTO poems(id,category,notes) VALUES(?,?,?)",
+                     (pid, cat, json.dumps(notes, ensure_ascii=False)))
+    fill_annotations(conn)
+
+    got = conn.execute("SELECT poem_id, kind, source, author, body FROM annotations").fetchall()
+    kinds = {g[1] for g in got}
+    assert kinds == {"comment"}, f"只应有 comment 类，实际 {kinds}"
+    assert len(got) == 3, f"应只留 3 条公版评点，实际 {len(got)}: {got}"
+    by_poem = {g[0]: g for g in got}
+    assert by_poem[1][3] == "曹秋岳" and by_poem[1][2] == "幽梦影"
+    assert by_poem[2][3] == "张竹坡", "OCR 误识的「日：」应被识别并恢复为评点"
+    assert by_poem[3][3] == "王士祯" and by_poem[3][2] == "近三百年名家词选"
+    # 今人辞解不得出现
+    bodies = " ".join(g[4] for g in got)
+    for bad in ("镂玉雕琼", "临邛", "赏析"):
+        assert bad not in bodies, f"今人辞解/赏析不应入库：{bad}"
+    conn.close()
+    print("ok  annotations 白名单（只收公版评点，今人辞解丢弃）")
+
+
 if __name__ == "__main__":
     test_era_map()
     test_simplify()
@@ -311,4 +365,5 @@ if __name__ == "__main__":
     test_title_fixes()
     test_clean_brief()
     test_classify_genre()
+    test_annotations_whitelist()
     print("全部通过")

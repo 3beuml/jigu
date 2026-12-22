@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 10  # +1: anthology 列（D-079 权威选本标记，供名篇池）
-DATA_VERSION = 48  # +1: 名句归属修正（D-103：396/396 命中，41条从未命中修正）
+DATA_VERSION = 49  # +1: 撤出今人辞解注释（D-105：1,640 条 note 全部移除，仅留公版评点 735 条）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -85,16 +85,18 @@ CREATE INDEX idx_poems_era      ON poems(era);
 CREATE INDEX idx_poems_author   ON poems(author_id);
 CREATE INDEX idx_poems_title    ON poems(title);
 
--- 赏析层（D-066 / D-054 决策 3）：出处标注 + 公版评点全文。
+-- 赏析层（D-066 / D-054 决策 3，D-105 收紧为白名单）：出处标注 + 公版评点全文。
 -- 为什么不复用 poems.notes：notes 是纯字符串数组，无法区分「注释/评点/赏析」，
 -- 也没有「评者/书名」结构化字段（D-054 要求「出处标注」，必须结构化）。
--- kind: note=辞解注释 / comment=公版评点 / appreciation=赏析（**仅收公版，禁现代鉴赏辞典**）
--- source: 评点出处书名（如「幽梦影」「人间词话」）；author: 评者（如「曹秋岳」）
--- ⚠️ 铁律：appreciation 一律不得收今人撰写的鉴赏文字（D-066 已清理水墨唐诗 119 条现代赏析）。
+-- kind: comment=公版评点（D-105 起**只收白名单来源的公版评点**，不再收 note 辞解注释）
+--       / note=辞解注释（**D-105 起停用**：实测 1,640 条全为今人辞解，非公版）
+--       / appreciation=赏析（**禁现代鉴赏辞典**，D-066 已清理 119 条）
+-- source: 评点出处书名（如「幽梦影」「近三百年名家词选」）；author: 评者（如「曹秋岳」）
+-- ⚠️ 铁律：只收公版（作者逝世 >50 年）评点；今人辞解/赏析/译文一律不得入库。
 CREATE TABLE annotations(
   id       INTEGER PRIMARY KEY,
   poem_id  INTEGER NOT NULL REFERENCES poems(id),
-  kind     TEXT NOT NULL,              -- note | comment | appreciation
+  kind     TEXT NOT NULL,              -- comment（D-105 后实际只有 comment）
   source   TEXT NOT NULL DEFAULT '',   -- 出处书名
   author   TEXT NOT NULL DEFAULT '',   -- 评者
   body     TEXT NOT NULL,              -- 全文
@@ -933,13 +935,19 @@ def it_songci300(dataset: Path):
 
 
 def it_wudai_ci(dataset: Path):
-    """花间集 + 南唐二主词等：结构同形 {title, paragraphs, author, rhythmic, notes}"""
+    """花间集 + 南唐二主词等：结构同形 {title, paragraphs, author, rhythmic, notes}。
+
+    ⚠️ D-105：上游 `notes` 字段是**今人辞解**（如「镂玉雕琼--雕刻琼玉。形容刻画工夫。」
+    「欧陽炯--（896-971）五代词人」），不是公版注本——按 D-054/D-066 只收公版评点的
+    原则，**整个字段不再入库**（`poems.notes` 留空，annotations 也不再有 note 类）。
+    上游 JSON 里字段本身未改，只是这里不搬运；日后若找到公版注本再单独接入。
+    """
     for p in sorted((dataset / "五代诗词" / "huajianji").glob("huajianji-*.json")):
         for r in load_json(p):
             yield {
                 "category": "wudai_ci", "title": r["title"], "author": r["author"],
                 "dynasty": "五代", "paragraphs": r["paragraphs"],
-                "rhythmic": r.get("rhythmic", ""), "notes": r.get("notes", []),
+                "rhythmic": r.get("rhythmic", ""),
             }
     nt = dataset / "五代诗词" / "nantang" / "poetrys.json"
     if nt.exists():
@@ -947,7 +955,7 @@ def it_wudai_ci(dataset: Path):
             yield {
                 "category": "wudai_ci", "title": r["title"], "author": r["author"],
                 "dynasty": "五代", "paragraphs": r["paragraphs"],
-                "rhythmic": r.get("rhythmic", ""), "notes": r.get("notes", []),
+                "rhythmic": r.get("rhythmic", ""),
             }
 
 
@@ -1912,40 +1920,37 @@ def two_clauses_around(paragraph: str, hint: str) -> str | None:
 
 
 def fill_annotations(conn):
-    """赏析层构建（D-066 / D-054 决策 3）：poems.notes → annotations 结构化表。
+    """赏析层构建（D-066 / D-054 决策 3，**D-105 改为白名单制**）：poems.notes → annotations。
 
     为什么建表：notes 是纯字符串数组，无法表达「评者/出处/类型」，
-    而 D-054 要求「出处标注」必须结构化。新表支撑 UI 分栏展示（注释 / 评点）。
+    而 D-054 要求「出处标注」必须结构化。新表支撑 UI 分栏展示（评点）。
 
-    三类分流：
-      1. 「X曰：…」→ kind=comment（公版评点），author=X、source=出处书名
-      2. 「评：X曰：…」→ 同上，剥「评：」前缀
-      3. 「赏析：…」→ **丢弃**（今人撰写，侵权）。注：D-066 已在源头停收水墨唐诗 prologue，
-         此处兜底仍在，防日后数据源回流。
-      4. 「数字.xx」→ kind=note（辞解注释），去编号
-      5. 其他 → kind=note 兜底
+    ⚠️ **D-105 撤出争议部分（版权风险）**：原实现把非「X曰：」的 notes 一律归 kind=note
+    （辞解注释）入库。实测 1,640 条 note 里 98% 是**今人辞解**（花间集 1,249 + 南唐 372
+    + 幽梦影 18 条其实是 OCR「曰→日」的评点），与 D-054「仅出处标注 + 公版评点」冲突。
+    现在：
+      1. **只收公版评点**（白名单来源：幽梦影、近三百年名家词选）→ kind=comment
+      2. 评点形态同时识别「X曰：」与 OCR 误识的「X日：」（幽梦影 18 条，作者都是清人）
+      3. **其余一律丢弃**（今人辞解/赏析/未识别形态）——不再产生 kind=note
+      4. `peoms.notes` 里的今人辞解已在源头（it_wudai_ci）不再搬运
+
+    注：annotations 表与 kind 列保留，未来若接入公版注本可再启用 note。
     """
     import re as _re
 
-    SOURCE_OF = {
-        "youmengying": "幽梦影",
-        "jinsanbai_ci": "近三百年名家词选",
-        "wudai_ci": "花间集",
-        "jinyuan_ci": "全金元词",
-    }
-    SPEAKER_RE = _re.compile(r"^(.{1,12}?)曰[：:](.*)$", _re.S)
+    # 白名单：只有这两种来源的 notes 经核实是公版评点（评者均为清人/民初人）
+    COMMENT_SOURCES = {"youmengying": "幽梦影", "jinsanbai_ci": "近三百年名家词选"}
+    SPEAKER_RE = _re.compile(r"^(.{1,12}?)[曰日][：:](.*)$")
     PING_PREFIX_RE = _re.compile(r"^评[：:]\s*")
-    NUM_PREFIX_RE = _re.compile(r"^\s*\d+[\.．、]\s*")
-    MODERN_RE = _re.compile(r"^\s*赏析[：:]")
 
     conn.execute("DELETE FROM annotations")
     rows = conn.execute(
         "SELECT id, category, notes FROM poems WHERE notes != '[]' AND notes IS NOT NULL"
     ).fetchall()
 
-    total = comments = notes_n = dropped = 0
+    total = comments = dropped = 0
     for pid, cat, nj in rows:
-        source = SOURCE_OF.get(cat, "")
+        source = COMMENT_SOURCES.get(cat, "")
         try:
             items = json.loads(nj)
         except Exception:
@@ -1955,32 +1960,24 @@ def fill_annotations(conn):
             if not isinstance(raw, str) or not raw.strip():
                 continue
             n = raw.strip()
-            if MODERN_RE.match(n):          # 现代赏析：丢弃
-                dropped += 1
+            ok = False
+            if source:                       # 仅白名单来源可进评点
+                n2 = PING_PREFIX_RE.sub("", n)
+                m = SPEAKER_RE.match(n2)
+                if m and m.group(2).strip():
+                    conn.execute(
+                        "INSERT INTO annotations(poem_id,kind,source,author,body,seq) VALUES(?,?,?,?,?,?)",
+                        (pid, "comment", source, m.group(1).strip(), m.group(2).strip(), seq),
+                    )
+                    comments += 1
+                    ok = True
+            if not ok:
+                dropped += 1                 # 今人辞解 / 现代赏析 / 未识别形态：一律不收
                 continue
-            n2 = PING_PREFIX_RE.sub("", n)
-            m = SPEAKER_RE.match(n2)
-            if m and m.group(2).strip():    # 公版评点
-                conn.execute(
-                    "INSERT INTO annotations(poem_id,kind,source,author,body,seq) VALUES(?,?,?,?,?,?)",
-                    (pid, "comment", source, m.group(1).strip(), m.group(2).strip(), seq),
-                )
-                comments += 1
-            else:
-                m2 = NUM_PREFIX_RE.match(n2)
-                body = n2[m2.end():].strip() if m2 else n2
-                if not body:
-                    continue
-                conn.execute(
-                    "INSERT INTO annotations(poem_id,kind,source,author,body,seq) VALUES(?,?,?,?,?,?)",
-                    (pid, "note", "" if not m2 else source, "", body, seq),
-                )
-                notes_n += 1
             seq += 1
             total += 1
     conn.commit()
-    print(f"    [赏析] annotations {total} 条（评点 {comments} / 注释 {notes_n}"
-          + (f" / 丢弃现代赏析 {dropped}" if dropped else "") + "）")
+    print(f"    [赏析] annotations {total} 条（公版评点 {comments} / 丢弃非公版 {dropped}）")
 
 
 def fill_anthology(conn):

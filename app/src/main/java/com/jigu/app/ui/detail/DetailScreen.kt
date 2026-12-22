@@ -83,7 +83,7 @@ fun DetailScreen(
             cur != null && PoemsDb.get(context).favoriteIds().contains(cur.id)
         }.getOrDefault(false)
     }
-    // 赏析层（D-066）：注释 / 公版评点
+    // 赏析层（D-066 / D-105）：公版评点（原「注释」栏已按 D-105 撤出）
     var anno by remember { mutableStateOf<PoemsDb.Annotations?>(null) }
     var vertical by rememberSaveable { mutableStateOf(false) }
     val bodyScroll = rememberScrollState()
@@ -314,49 +314,36 @@ fun DetailScreen(
                 Spacer(Modifier.height(24.dp))
             }
 
-            // 赏析层（D-066 / D-054 决策 3）：注释与公版评点分栏展示，评点带出处标注。
-            // 旧实现直接平铺 p.notes（混着注释与评点、无出处）——正是 D-054 要改的。
+            // 赏析层（D-066 / D-054 决策 3，**D-105 收紧**）：只展示公版评点，带出处标注。
+            // 原「注释」栏（kind=note，1,640 条今人辞解）已按 D-105 从数据层撤出——
+            // 实测那是现代词典式注释而非公版，故 UI 也不再有「注释」区块。
             // 先取局部变量：anno 是 delegated property，Kotlin 无法智能转换。
             val a = anno
-            if (a != null && !a.isEmpty) {
-                if (a.notes.isNotEmpty()) {
-                    SectionTitle("注释")
-                    a.notes.forEach { n ->
+            if (a != null && a.comments.isNotEmpty()) {
+                SectionTitle("评点")
+                a.comments.forEach { c ->
+                    Column(modifier = Modifier.padding(vertical = 5.dp)) {
                         Text(
-                            text = n.body,
+                            text = c.body,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 3.dp),
                         )
-                    }
-                    Spacer(Modifier.height(20.dp))
-                }
-                if (a.comments.isNotEmpty()) {
-                    SectionTitle("评点")
-                    a.comments.forEach { c ->
-                        Column(modifier = Modifier.padding(vertical = 5.dp)) {
+                        // 出处标注（D-054 决策 3）：评者 / 书名
+                        val attribution = listOfNotNull(
+                            c.author.takeIf { it.isNotBlank() }?.let { "—— $it" },
+                            c.source.takeIf { it.isNotBlank() }?.let { "《$it》" },
+                        ).joinToString(" ")
+                        if (attribution.isNotBlank()) {
                             Text(
-                                text = c.body,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = attribution,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(top = 2.dp),
                             )
-                            // 出处标注（D-054 决策 3）：评者 / 书名
-                            val attribution = listOfNotNull(
-                                c.author.takeIf { it.isNotBlank() }?.let { "—— $it" },
-                                c.source.takeIf { it.isNotBlank() }?.let { "《$it》" },
-                            ).joinToString(" ")
-                            if (attribution.isNotBlank()) {
-                                Text(
-                                    text = attribution,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.outline,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
                         }
                     }
-                    Spacer(Modifier.height(20.dp))
                 }
+                Spacer(Modifier.height(20.dp))
             }
 
             // 底本缺字说明（D-076）：正文含 □ 时给一次解释。
