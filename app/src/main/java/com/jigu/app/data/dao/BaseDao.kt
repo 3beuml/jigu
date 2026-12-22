@@ -31,7 +31,7 @@ abstract class BaseDao(
     // ---------- 行映射（列序与 PoemsDb.POEM_SELECT 严格对应）----------
 
     /**
-     * Cursor → Poem。列序：CORE_COLUMNS 0..15（popularity=15），imagery/famous_line 为 16/17。
+     * Cursor → Poem。列序：CORE_COLUMNS 0..16（popularity=15，author_id=16），imagery/famous_line 为 17/18。
      * ⚠️ 此处曾整体错位一格（imagery 误读 type 列），务必与 POEM_SELECT 对齐。
      * 瘦身（SCHEMA 7）：body 列已删，正文 = paragraphs 逐行 \n 拼接。
      */
@@ -56,9 +56,10 @@ abstract class BaseDao(
             era = i.getString(13) ?: "",
             genre = i.getString(14) ?: "",
             popularity = i.getLong(15),
-            imagery = (if (i.isNull(16)) "" else i.getString(16))
+            authorId = if (i.isNull(16)) 0 else i.getInt(16),
+            imagery = (if (i.isNull(17)) "" else i.getString(17))
                 .split('、').filter { it.isNotBlank() },
-            famousLine = if (i.isNull(17)) "" else i.getString(17) ?: "",
+            famousLine = if (i.isNull(18)) "" else i.getString(18) ?: "",
         )
     }
 

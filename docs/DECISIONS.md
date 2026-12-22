@@ -2299,3 +2299,59 @@
   公版评点、今人辞解全丢）；Kotlin 新增 `AnnotationCopyrightTest`（3 个，锁 UI 不得再渲染
   「注释」栏）。**单测 115 个 + 管线测试全过。**
 - **DATA_VERSION 48 → 49**（SCHEMA 10 不变；annotations 表结构未动，kind 语义收紧）。
+
+## D-106~D-108 第一梯队修补：书卡改名 + 数字收编 + 详情页作者可点 + 名句页高亮（2026-12-22）
+
+> 来源：`docs/NEXT-PHASE-2026-12-22.md` 第一梯队（用户拍板「先做第一梯队的 1~4，从曹操诗集改名开始」）。
+
+### D-106 「曹操诗集」卡名改为《先秦汉魏晋南北朝诗》（P0-3）
+- **问题**：书卡 title=曹操诗集 / brief=建安风骨，实际 `han_wei` 是 **5,462 首《先秦汉魏晋南北朝诗》**
+  （section 字段全是「先秦汉魏晋南北朝诗·梁诗卷二十二」），曹操仅 **43 首**（原报告 26，`like '%曹操%'` 43）。
+  点「曹操诗集」看到南朝梁/北周的诗 → 用户会判定数据乱。
+- **改动**：`shelves.json`：title→**先秦汉魏晋南北朝诗**，brief→「汉魏六朝诗 · 建安风骨」；
+  `LibraryScreen.kt` 的 `CATEGORY_LABELS["han_wei"]` 同步改名。
+
+### D-107 名句页点进去高亮（P1-2）
+- **问题**：`FamousLinesScreen` 点击只 `onOpen(f.poemId)`，不进高亮；只有从搜索结果进才有高亮
+  （同一功能两种行为，R5「名句→原诗并高亮」在名句页不成立）。
+- **改动**：`FamousLinesScreen` 加 `onOpenHighlight: ((Int, String) -> Unit)? = null` 参数
+  （与 `LibraryScreen` 同形），行点击改 `onOpenHighlight?.invoke(f.poemId, f.line) ?: onOpen(f.poemId)`；
+  `MainActivity` 的 `famous` 路由传 `onOpenHighlight = openDetailHighlight`。
+
+### D-108 硬编码数字收编（P1-6）
+- **问题**：多处硬编码数字会随数据批漂移：
+  | 位置 | 原值 | 实际 |
+  |---|---|---|
+  | shelves.json 全唐诗 brief | 五万八千首 | 59,726 |
+  | 全宋诗 brief | 二十五万首 | 254,187 |
+  | 全宋词 brief | 二万一千首 | 21,105 |
+  | 列朝诗集 brief | 一万五千首 | 15,476 |
+  | 清诗 brief | 五千八百家 | 5,840 家 |
+  | 元曲 brief | 万余首 | 10,906 |
+  | MineScreen 名句 | 四百条 | **379 条** |
+  | MainActivity 解压文案 | 约 700MB | **318MB** |
+- **改动**：
+  1. **brief 去数字**——书卡本身已动态显示「N 篇」，brief 只留不会过期的描述语
+     （如「大唐全帙 · 名家优先」「两宋诗海 · 名家优先」）；
+  2. **名句条数运行时读**：`MineScreen` 加 `famousCount` 状态，`db.famousCount()` 读，显示「千古名句 · $famousCount 条」；
+  3. **解压体积运行时读**：`build.py` 在 `version.json` 增写 `db_mb`（= round(db 字节/1e6)，现 318）；
+     Kotlin 侧 `PoemsDb.readDbSizeMb(context)`（放 companion，覆盖层在库就绪前要读）读它；
+     `MainActivity` 文案改「首次启动需解压约 ${dbSizeMb}MB 书库」，缺失时退回不带数字的文案。
+
+### D-109 详情页作者名可点 → 诗人主页（P1-4）
+- **问题**：署名行是纯 Text；读诗时看到陌生作者无路径看他是谁（R2「诗人是第一公民」断链）。
+  `onOpenAuthor` 参数与 `author/{id}` 路由早已就绪，只差接线。
+- **改动**：
+  1. `Poem` 模型加 `authorId: Int = 0`；
+  2. 四份 `CORE_COLUMNS`（PoemsDb / PoemDao / CuratedDao / AuthorDao）末尾追加 `p.author_id AS author_id`；
+     两份 `toPoem`（BaseDao / PoemsDb）列序对齐：`authorId`=16、`imagery`=17、`famous_line`=18；
+  3. `DetailScreen` 署名行：`authorId > 0` 时用 primary 色 + `clickable { onOpenAuthor(authorId) }`，
+     否则维持原样灰色（佚名/无作者）；
+  4. `MainActivity` 给 `DetailScreen` 传 `onOpenAuthor = { aid -> nav.navigate("author/$aid") }`。
+
+### 测试
+- 新增 `FirstBatchFixTest`（7 个）：锁 ①书卡改名 ②brief 无硬编码数字 ③名句条数运行时读
+  ④700MB 改读 db_mb ⑤Poem authorId 与列序 ⑥详情页作者可点 ⑦名句页高亮。
+- **单测 115 → 122 个全过**；数据重建后 `version.json` = `{"data_version":49,"schema_version":10,"db_mb":318}`。
+- **验证限制**：本轮构建后设备离线（模拟器 emulator-5554 已不在线），**未做真机/模拟器验证**；
+  APK 147.8MB 已构建。

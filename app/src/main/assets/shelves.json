@@ -27,9 +27,9 @@
       "order": 3
     },
     {
-      "title": "曹操诗集",
+      "title": "先秦汉魏晋南北朝诗",
       "route": "han_wei",
-      "brief": "建安风骨",
+      "brief": "汉魏六朝诗 · 建安风骨",
       "order": 4
     },
     {
@@ -41,7 +41,7 @@
     {
       "title": "全唐诗",
       "route": "tang_poem",
-      "brief": "五万八千首 · 名家优先",
+      "brief": "大唐全帙 · 名家优先",
       "order": 6,
       "popular": true
     },
@@ -72,7 +72,7 @@
     {
       "title": "全宋词",
       "route": "ci",
-      "brief": "两宋词章 · 二万一千首",
+      "brief": "两宋词章 · 婉约豪放",
       "order": 11,
       "popular": true
     },
@@ -85,7 +85,7 @@
     {
       "title": "全宋诗",
       "route": "song_poem",
-      "brief": "二十五万首 · 名家优先",
+      "brief": "两宋诗海 · 名家优先",
       "order": 13,
       "popular": true
     },
@@ -98,7 +98,7 @@
     {
       "title": "元曲",
       "route": "yuan_qu",
-      "brief": "杂剧散曲 · 万余首",
+      "brief": "杂剧散曲 · 元人绝唱",
       "order": 15
     },
     {
@@ -110,7 +110,7 @@
     {
       "title": "清诗",
       "route": "qing_shi",
-      "brief": "晚晴簃诗汇 · 五千八百家",
+      "brief": "晚晴簃诗汇 · 清诗总集",
       "order": 17
     },
     {
@@ -140,7 +140,7 @@
     {
       "title": "列朝诗集",
       "route": "liechao_shi",
-      "brief": "钱谦益编 · 明诗一万五千首",
+      "brief": "钱谦益编 · 明诗总集",
       "order": 22
     },
     {

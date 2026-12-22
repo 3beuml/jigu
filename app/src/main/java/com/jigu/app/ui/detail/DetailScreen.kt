@@ -207,15 +207,32 @@ fun DetailScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                text = signatureOf(p),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-            )
+            // D-106：署名行可点 → 诗人主页（R2「诗人是第一公民」）。
+            // 此前是纯 Text：读诗时看到陌生作者没有任何路径看到他是谁，
+            // 只能退出→找作者维度→搜人名。onOpenAuthor / author/{id} 路由早已就绪。
+            val authorId = p.authorId
+            if (authorId > 0) {
+                Text(
+                    text = signatureOf(p),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clickable { onOpenAuthor(authorId) },
+                )
+            } else {
+                Text(
+                    text = signatureOf(p),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                )
+            }
             if (attributionSubtitle(p).isNotBlank()) {
                 Text(
                     text = attributionSubtitle(p),

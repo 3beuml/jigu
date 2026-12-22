@@ -811,7 +811,7 @@ private val CATEGORY_LABELS = mapOf(
     "guwen" to "古文观止", "laozi" to "老子", "gushi19" to "古诗十九首",
     "zhuangzi" to "庄子", "shishuo" to "世说新语", "shiji" to "史记",
     "youmengying" to "幽梦影", "mengxue" to "蒙学",
-    "han_wei" to "曹操诗集", "yuan_qu" to "元曲",
+    "han_wei" to "先秦汉魏晋南北朝诗", "yuan_qu" to "元曲",
     "gushiyuan" to "古诗源",
     // 批11（D-033）
     "zuozhuan" to "左传", "guoyu" to "国语", "zhanguoce" to "战国策",

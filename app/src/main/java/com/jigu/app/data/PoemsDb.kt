@@ -39,7 +39,7 @@ class PoemsDb private constructor(context: Context) {
             "p.id, p.category, p.title, IFNULL(a.name,'佚名') AS author, IFNULL(a.brief,'') AS brief, " +
                 "p.rhythmic, p.chapter, p.section, p.paragraphs, p.tags, p.notes, " +
                 "IFNULL(a.dynasty,'') AS dynasty, p.type AS type, p.era AS era, p.genre AS genre, " +
-                "p.popularity AS popularity"
+                "p.popularity AS popularity, p.author_id AS author_id"
 
         private const val IMAGERY_SUB =
             "(SELECT GROUP_CONCAT(i.name, '、') FROM poem_imagery pi " +
@@ -82,6 +82,14 @@ class PoemsDb private constructor(context: Context) {
 
         fun get(context: Context): PoemsDb =
             instance ?: synchronized(this) { instance ?: PoemsDb(context).also { instance = it } }
+
+        /** D-108：解压后库体积（MB），由 build.py 写进 version.json。
+         *  首启进度文案「首次启动需解压约 N MB 书库」改读它，不再硬编码 700MB。
+         *  放 companion：MainActivity 在库就绪前（解压覆盖层）就要读它。 */
+        fun readDbSizeMb(context: Context): Int = runCatching {
+            JSONObject(context.assets.open("data/version.json").bufferedReader().readText())
+                .optInt("db_mb", 0)
+        }.getOrDefault(0)
     }
 
     private val appContext = context.applicationContext
@@ -333,6 +341,8 @@ class PoemsDb private constructor(context: Context) {
         val era: String,
         val genre: String,
         val popularity: Long = 0,
+        // D-106：作者 id（详情页作者名可点 → 诗人主页）。0 = 无作者（佚名）
+        val authorId: Int = 0,
     )
 
     data class Author(
@@ -384,8 +394,8 @@ class PoemsDb private constructor(context: Context) {
 
     private fun android.database.Cursor.toPoem(): Poem {
         val i = this
-        // 列序与 POEM_SELECT 严格对应：CORE_COLUMNS 0..15（popularity=15，SCHEMA 8 加），
-        // imagery/famous_line 为 16/17。
+        // 列序与 POEM_SELECT 严格对应：CORE_COLUMNS 0..16（popularity=15，author_id=16），
+        // imagery/famous_line 为 17/18。
         // 此处曾整体错位一格（imagery 误读 type 列、era 误读 imagery 串等），务必对齐。
         // 瘦身（SCHEMA 7）：body 列已删，正文 = paragraphs 逐行 \n 拼接（与建库端同构）。
         val paragraphs = i.getString(8).toJsonList()
@@ -407,9 +417,10 @@ class PoemsDb private constructor(context: Context) {
             era = i.getString(13) ?: "",
             genre = i.getString(14) ?: "",
             popularity = i.getLong(15),
-            imagery = (if (i.isNull(16)) "" else i.getString(16))
+            authorId = if (i.isNull(16)) 0 else i.getInt(16),
+            imagery = (if (i.isNull(17)) "" else i.getString(17))
                 .split('、').filter { it.isNotBlank() },
-            famousLine = if (i.isNull(17)) "" else i.getString(17) ?: "",
+            famousLine = if (i.isNull(18)) "" else i.getString(18) ?: "",
         )
     }
 

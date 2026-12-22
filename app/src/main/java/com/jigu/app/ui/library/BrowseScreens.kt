@@ -709,7 +709,12 @@ private fun BrowseScaffold(
  *  名句收藏 = 收藏其原诗（favorites 复用）；数据源 famous_lines（400 条种子+热度补种）。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FamousLinesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
+fun FamousLinesScreen(
+    onBack: () -> Unit,
+    onOpen: (Int) -> Unit,
+    // D-107：名句页点进去也应高亮该句（此前只有从搜索进来才高亮，同一功能两种行为）
+    onOpenHighlight: ((Int, String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     var lines by remember { mutableStateOf<List<PoemsDb.FamousLine>>(emptyList()) }
     var hasMore by remember { mutableStateOf(true) }
@@ -787,7 +792,10 @@ fun FamousLinesScreen(onBack: () -> Unit, onOpen: (Int) -> Unit) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpen(f.poemId) }
+                            .clickable {
+                                // D-107：带名句进详情并高亮（与搜索结果一致）
+                                onOpenHighlight?.invoke(f.poemId, f.line) ?: onOpen(f.poemId)
+                            }
                             .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

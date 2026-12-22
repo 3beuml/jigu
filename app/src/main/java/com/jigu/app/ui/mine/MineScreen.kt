@@ -60,6 +60,8 @@ fun MineScreen(
     var dataInfo by remember { mutableStateOf("…") }
     var version by remember { mutableStateOf("…") }
     var favCount by remember { mutableIntStateOf(0) }
+    // D-108：名句数改运行时读（原为硬编码数字，实际 379 条，每次数据批都会漂）
+    var famousCount by remember { mutableIntStateOf(0) }
     var pushOn by remember { mutableStateOf(JiguSettings.pushEnabled(context)) }
     // D-090：推送频率档位（每天 / 只在节气与候更替）
     var pushMode by remember { mutableStateOf(JiguSettings.pushMode(context)) }
@@ -90,6 +92,7 @@ fun MineScreen(
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
             }.getOrDefault("?")
             favCount = db.favoriteIds().size
+            famousCount = db.famousCount()
             allThemes = db.themeCounts().entries.sortedByDescending { it.value }.map { it.key to it.value }
         }
     }
@@ -112,7 +115,7 @@ fun MineScreen(
 
         // 收藏 / 名句入口（名句卡移自书架，D-030）；关注诗人（D-043 R2）
         EntryRow("我的收藏", "$favCount 篇", onOpenFavorites)
-        EntryRow("名句", "千古名句 · 四百条", onOpenFamous)
+        EntryRow("名句", "千古名句 · $famousCount 条", onOpenFamous)
         EntryRow("关注的诗人", "诗人主页点「关注」", onOpenFollows)
         Spacer(Modifier.height(20.dp))
 

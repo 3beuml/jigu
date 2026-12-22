@@ -300,6 +300,8 @@ fun JiguApp() {
                 FamousLinesScreen(
                     onBack = { nav.popBackStack() },
                     onOpen = openDetail,
+                    // D-107：名句页点进去也高亮该句
+                    onOpenHighlight = openDetailHighlight,
                 )
             }
             composable("popular") {
@@ -381,6 +383,8 @@ fun JiguApp() {
                     onOpen = openDetail,
                     // D-100：详情页补收藏/做卡片（原来从搜索/书库/诗历点进来是死路）
                     onCard = { pid -> nav.navigate("card/$pid") },
+                    // D-106：作者名可点 → 诗人主页
+                    onOpenAuthor = { aid -> nav.navigate("author/$aid") },
                 )
             }
         }
@@ -408,11 +412,16 @@ fun JiguApp() {
         )
         }
 
-        // 书库准备中/失败覆盖层（D-034"空入口"误判的结构性修复）：首启/升级解压约 700MB 期间
+        // 书库准备中/失败覆盖层（D-034"空入口"误判的结构性修复）：首启/升级解压数据包期间
         // 各页查询阻塞在 awaitData，列表会是空的——给明示而非空白。日常秒开（Checking→Ready
         // 快于 400ms）不显示，避免闪一下。
         val prep by PoemsDb.prepState.collectAsState()
         var showPrep by remember { mutableStateOf(false) }
+        // D-108：解压体积从数据包 version.json 读（原硬编码为固定值，实际 ~318MB）
+        val appCtx = LocalContext.current.applicationContext
+        val dbSizeMb = remember {
+            runCatching { PoemsDb.readDbSizeMb(appCtx) }.getOrDefault(0)
+        }
         LaunchedEffect(prep) {
             when (prep) {
                 PrepState.Copying -> {
@@ -466,7 +475,11 @@ fun JiguApp() {
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "首次启动需解压约 700MB 书库，请稍候",
+                            text = if (dbSizeMb > 0) {
+                                "首次启动需解压约 ${dbSizeMb}MB 书库，请稍候"
+                            } else {
+                                "首次启动需解压书库，请稍候"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

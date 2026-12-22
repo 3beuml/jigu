@@ -2528,10 +2528,18 @@ def main():
     with zipfile.ZipFile(zip_out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(full_out, "jigu.db")
     # 版本清单：App 从这里读版本号（杜绝 Kotlin 侧硬编码版本与管线脱节的整类 bug）
+    # D-108：顺带写入解压后体积（db_mb）——首启进度文案「解压约 N MB」改读它，
+    # 不再硬编码 700MB（实际 ~303MB，每次数据批都会漂）。
     version_json = zip_out.parent / "version.json"
     version_json.write_text(
-        json.dumps({"data_version": DATA_VERSION, "schema_version": SCHEMA_VERSION},
-                   ensure_ascii=False),
+        json.dumps(
+            {
+                "data_version": DATA_VERSION,
+                "schema_version": SCHEMA_VERSION,
+                "db_mb": round(full_out.stat().st_size / 1e6),
+            },
+            ensure_ascii=False,
+        ),
         encoding="utf-8",
     )
     print(f"== 打包 {full_out.stat().st_size/1e6:.0f}MB -> {zip_out} ({zip_out.stat().st_size/1e6:.0f}MB) ==")

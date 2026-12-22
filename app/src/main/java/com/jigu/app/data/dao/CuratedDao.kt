@@ -105,7 +105,7 @@ class CuratedDao(
         "p.id, p.category, p.title, IFNULL(a.name,'佚名') AS author, IFNULL(a.brief,'') AS brief, " +
             "p.rhythmic, p.chapter, p.section, p.paragraphs, p.tags, p.notes, " +
             "IFNULL(a.dynasty,'') AS dynasty, p.type AS type, p.era AS era, p.genre AS genre, " +
-            "p.popularity AS popularity"
+            "p.popularity AS popularity, p.author_id AS author_id"
     private val IMAGERY_SUB =
         "(SELECT GROUP_CONCAT(i.name, '、') FROM poem_imagery pi " +
             "JOIN imagery i ON i.id = pi.imagery_id WHERE pi.poem_id = p.id)"
