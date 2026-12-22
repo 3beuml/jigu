@@ -230,6 +230,25 @@ fun DetailScreen(
                 Spacer(modifier = Modifier.height(20.dp))
             }
 
+            // D-104：名句提示。
+            // 数据里已有 396 条名句（famous_lines），但**详情页从来没展示过**——
+            // 只在今日页用过。读者打开《将进酒》时看不到「君不见黄河之水天上来」
+            // 被标出来，浪费了这批经人工/权威选本确认的名句。
+            // 放在正文上方、以淡色引文式呈现，不抢正文视觉。
+            if (!vertical && p.famousLine.isNotBlank() &&
+                p.paragraphs.any { it.contains(p.famousLine.take(4)) }
+            ) {
+                Text(
+                    text = p.famousLine,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 18.dp),
+                )
+            }
+
             if (vertical) {
                 VerticalPoem(p.paragraphs)
             } else if (p.category in PROSE_CATEGORIES) {
