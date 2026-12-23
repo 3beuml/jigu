@@ -62,6 +62,11 @@ def collect_chars(db_path: Path) -> set[str]:
     # ›（鉴赏详情）↻（换一幅）：D-019 配画 UI 引入的符号，缺则真机渲染走系统兜底
     chars.update("，。！？；：、「」『』（）《》〈〉“”‘’—…·～【】〖〗％‰°℃–｜›↻")
     chars.update("０１２３４５６７８９")
+    # D-111 竖排标点（P2-2）：文楷自带竖排标点形式（U+FE10–FE19 / U+FE30–FE4F），
+    # 竖排模式把横排标点映射成它们渲染（此前竖排直接丢弃全部标点）。
+    # 全量字体 cmap 有这些码位；子集此前没收录 → cmap 缺码位，只保留了 vert 替换目标字形。
+    chars.update(chr(c) for c in range(0xFE10, 0xFE1A))
+    chars.update(chr(c) for c in range(0xFE30, 0xFE50))
     return chars
 
 

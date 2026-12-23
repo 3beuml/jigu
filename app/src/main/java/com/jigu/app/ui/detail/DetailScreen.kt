@@ -496,12 +496,28 @@ private fun TextButton2(text: String, onClick: () -> Unit) {
 }
 
 /** 竖排（P0-1/P0-2 修订）：段落分列、列内自上而下；用 RTL 布局方向实现段与列自右向左。
- * 字体改文楷子集（原 Serif 平台字体缺生僻字出豆腐）；竖排按古书式去标点
- * （原旋转 90° 的逗号成波浪线、句号悬空，观感差且子集无竖排标点形式码位）。
+ * 字体改文楷子集（原 Serif 平台字体缺生僻字出豆腐）。
+ *
+ * **D-111（P2-2）竖排不再丢标点**：原实现把标点字符直接跳过（竖排按古书式去标点），
+ * 读者看到的是无标点文字、断句全靠猜。文楷自带竖排标点形式（U+FE10–FE19 / U+FE30–FE4F），
+ * 子集已收录这 42 个码位（`tools/fonts/subset_font.py`）；本函数把横排标点按字体 `vert` 表
+ * 映射成竖排码位（，→︐ 。→︒ 「→﹁ 等），竖排里标点**正确竖置**。
+ * 无竖排形式的字符（ASCII 括号/引号、—、· 等）保留原形，至少不丢。
  * P排-1 同步：句读组建列（一列一句读组 ≤12 字，取法龙谱句断），多行段=章时列距加空；
  * 小序/长段仍按定长分列。 */
-private val VERTICAL_DROP = "，。、；：！？,.;:!?\"“”‘’·—…《》〈〉（）()「」『』"
+private val VERTICAL_PUNCT_MAP: Map<Char, Char> = mapOf(
+    '，' to '︐', '。' to '︒', '、' to '︑', '；' to '︔', '：' to '︓',
+    '！' to '︕', '？' to '︖', '（' to '︵', '）' to '︶',
+    '「' to '﹁', '」' to '﹂', '『' to '﹃', '』' to '﹄',
+    '“' to '﹃', '”' to '﹄', '‘' to '﹁', '’' to '﹂',
+    '《' to '︽', '》' to '︾', '〈' to '︿', '〉' to '﹀',
+    '【' to '︻', '】' to '︼', '〔' to '︹', '〕' to '︺',
+    '〖' to '︗', '〗' to '︘', '…' to '︙',
+)
 private const val VERTICAL_MAX_COLUMN = 12
+
+/** 竖排展示字符：标点换成竖排形式；无映射的保留原字符。 */
+internal fun verticalChar(ch: Char): Char = VERTICAL_PUNCT_MAP[ch] ?: ch
 
 @Composable
 private fun VerticalPoem(paragraphs: List<String>) {
@@ -516,7 +532,7 @@ private fun VerticalPoem(paragraphs: List<String>) {
             paragraphs.forEachIndexed { index, para ->
                 val lines = paragraphToLines(para, maxSentence = VERTICAL_MAX_COLUMN)
                 val columns = if (lines.size > 10) {
-                    para.filterNot { it in VERTICAL_DROP }.chunked(VERTICAL_MAX_COLUMN)
+                    para.chunked(VERTICAL_MAX_COLUMN)
                 } else lines
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -525,11 +541,12 @@ private fun VerticalPoem(paragraphs: List<String>) {
                     columns.forEach { colText ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             colText.forEach { ch ->
-                                if (ch in VERTICAL_DROP) return@forEach
+                                // D-111：标点不丢，映射为竖排形式（︐︒﹁﹂…）；其余原样渲染
+                                val shown = verticalChar(ch)
                                 // D-076：缺字框在竖排里同样弱化（否则单字独立渲染时更醒目）
                                 val isMissing = ch == '□' || ch == '囗'
                                 Text(
-                                    text = ch.toString(),
+                                    text = shown.toString(),
                                     fontSize = 24.sp,
                                     lineHeight = 28.sp,
                                     fontFamily = Wenkai,
