@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jigu.app.data.JiguSettings
 import com.jigu.app.data.PoemsDb
 import com.jigu.app.ui.attributionSubtitle
 import com.jigu.app.ui.signatureOf
@@ -86,6 +87,10 @@ fun DetailScreen(
     // 赏析层（D-066 / D-105）：公版评点（原「注释」栏已按 D-105 撤出）
     var anno by remember { mutableStateOf<PoemsDb.Annotations?>(null) }
     var vertical by rememberSaveable { mutableStateOf(false) }
+    // D-112（P2-4）：正文字号档位（小/标准/大/特大），详情页工具栏「字号」里切
+    var textScale by remember { mutableStateOf(JiguSettings.textScale(context)) }
+    var showTextScale by remember { mutableStateOf(false) }
+    val bodySize = textScale.bp
     val bodyScroll = rememberScrollState()
 
     var themes by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -161,6 +166,7 @@ fun DetailScreen(
                 modifier = Modifier.weight(1f),
             )
             TextButton2(text = if (vertical) "横排" else "竖排") { vertical = !vertical }
+            TextButton2(text = "字号") { showTextScale = true }
             val cur0 = poem
             if (cur0 != null && !vertical && cur0.category in PROSE_CATEGORIES && cur0.paragraphs.size > 2) {
                 TextButton2(text = "段落") { showParaSheet = true }
@@ -267,7 +273,7 @@ fun DetailScreen(
             }
 
             if (vertical) {
-                VerticalPoem(p.paragraphs)
+                VerticalPoem(p.paragraphs, bodySize)
             } else if (p.category in PROSE_CATEGORIES) {
                 // R8 阅读器化：散文逐段渲染并捕获段锚（目录跳段/续读定位）
                 Column(
@@ -278,7 +284,10 @@ fun DetailScreen(
                     p.paragraphs.forEachIndexed { i, para ->
                         Text(
                             text = INDENT + para,
-                            style = PoemTextStyle.copy(lineHeight = 43.sp),
+                            style = PoemTextStyle.copy(
+                                fontSize = bodySize.sp,
+                                lineHeight = (bodySize * 1.72).sp,
+                            ),
                             color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -289,7 +298,7 @@ fun DetailScreen(
                     }
                 }
             } else {
-                PoemBody(p.paragraphs, p.category, highlight)
+                PoemBody(p.paragraphs, p.category, highlight, baseSize = bodySize)
             }
             Spacer(Modifier.height(28.dp))
 
@@ -414,6 +423,78 @@ fun DetailScreen(
             },
         )
     }
+
+    // D-112（P2-4）：字号选择弹窗——四档，选了即存、即生效（正文字号随 `bodySize` 重算）
+    if (showTextScale) {
+        TextScaleSheet(
+            current = textScale,
+            onDismiss = { showTextScale = false },
+            onPick = { scale ->
+                textScale = scale
+                JiguSettings.setTextScale(context, scale)
+                showTextScale = false
+            },
+        )
+    }
+}
+
+/** D-112：字号档位弹窗（小/标准/大/特大）。每档用对应字号预览一句诗，所见即所得。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TextScaleSheet(
+    current: JiguSettings.TextScale,
+    onDismiss: () -> Unit,
+    onPick: (JiguSettings.TextScale) -> Unit,
+) {
+    val labels = mapOf(
+        JiguSettings.TextScale.SMALL to "小",
+        JiguSettings.TextScale.NORMAL to "标准",
+        JiguSettings.TextScale.LARGE to "大",
+        JiguSettings.TextScale.XLARGE to "特大",
+    )
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            "正文字号",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        Column(modifier = Modifier.padding(bottom = 32.dp)) {
+            JiguSettings.TextScale.entries.forEach { scale ->
+                val selected = scale == current
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(scale) }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = labels[scale] ?: scale.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.width(56.dp),
+                    )
+                    Text(
+                        text = "床前明月光，疑是地上霜。",
+                        style = PoemTextStyle.copy(fontSize = scale.bp.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (selected) {
+                        Text(
+                            "✓",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                HorizontalDivider(color = SemanticColors.divider)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -520,7 +601,7 @@ private const val VERTICAL_MAX_COLUMN = 12
 internal fun verticalChar(ch: Char): Char = VERTICAL_PUNCT_MAP[ch] ?: ch
 
 @Composable
-private fun VerticalPoem(paragraphs: List<String>) {
+private fun VerticalPoem(paragraphs: List<String>, baseSize: Int = 25) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Row(
             modifier = Modifier
@@ -547,8 +628,8 @@ private fun VerticalPoem(paragraphs: List<String>) {
                                 val isMissing = ch == '□' || ch == '囗'
                                 Text(
                                     text = shown.toString(),
-                                    fontSize = 24.sp,
-                                    lineHeight = 28.sp,
+                                    fontSize = baseSize.sp,
+                                    lineHeight = (baseSize * 1.17).sp,
                                     fontFamily = Wenkai,
                                     color = if (isMissing) {
                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)

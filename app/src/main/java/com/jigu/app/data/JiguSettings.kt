@@ -69,6 +69,29 @@ object JiguSettings {
         return daysIn % 5 == 0
     }
 
+    // ---------- 正文字号档位（D-112 / P2-4）----------
+    /**
+     * 详情页正文字号档位。
+     *
+     * **为什么加**：阅读器没有字号设置，对中老年用户是硬伤（调研 P2-4）。
+     * 详情页正文默认 25sp；四档覆盖「想一屏看更多」到「要大字」。
+     * 只影响详情页正文（`poemFontSize` 基准值）——不改进度条/列表/标题层级。
+     */
+    enum class TextScale(val bp: Int) { SMALL(22), NORMAL(25), LARGE(29), XLARGE(33) }
+
+    fun textScale(context: Context): TextScale {
+        val v = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_TEXT_SCALE, TextScale.NORMAL.bp)
+        return TextScale.entries.firstOrNull { it.bp == v } ?: TextScale.NORMAL
+    }
+
+    fun setTextScale(context: Context, scale: TextScale) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_TEXT_SCALE, scale.bp).apply()
+    }
+
+    private const val KEY_TEXT_SCALE = "text_scale_bp"
+
 
     // ---------- 今日诗偏好（D-030）：题材多选，逗号分隔存储 ----------
     private const val KEY_THEMES = "pref_themes"

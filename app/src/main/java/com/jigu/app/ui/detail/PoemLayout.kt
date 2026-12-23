@@ -79,11 +79,36 @@ fun paragraphToLines(paragraph: String, maxSentence: Int = 18): List<String> {
     return out
 }
 
+/** D-112：按字号档位算「一行最多几个实字」（句读组大小）。
+ *
+ * **为什么需要**：`poemFontSize` 会按屏宽把字号往下压（`fit = (屏宽-48)/(最长行+1.5)`）——
+ * 用户选了「大/特大」，如果行还是 12 字，fit 只有 ~25sp，字号会被压回默认值（实测
+ * 大/特大 行高都是 69px 没变化）。所以大字号下必须**把每行拆短**，让 fit 放得下目标字号。
+ *
+ * - 默认/小字（≤25）：保持 P排-1 的 18 字句读组不变（不破坏既有排版）；
+ * - 大/特大（>25）：按屏宽÷(字号×1.08) 收窄每行字数，下限 6 字、上限 18 字。
+ */
+internal fun lineBudgetFor(screenWidthDp: Float, baseSize: Int): Int {
+    if (baseSize <= 25) return 18
+    val budget = ((screenWidthDp - 48f) / (baseSize * 1.08f)).toInt()
+    return budget.coerceIn(6, 18)
+}
+
 /** 字号自适应：屏宽放不下最长行（含标点列）时收缩；长篇（行数降档，P1-5）仅当整篇为单段歌行体
- * 才启用（组诗/词句组建行不受行数影响，避免误缩）；下限 18sp——20 列句 @18sp 仍不折行 */
-fun poemFontSize(screenWidthDp: Float, maxLineLen: Int, lineCount: Int, longForm: Boolean = false): Int {
-    var size = 25
-    if (longForm && lineCount > 28) size = 19 else if (longForm && lineCount > 18) size = 21
+ * 才启用（组诗/词句组建行不受行数影响，避免误缩）；下限 18sp——20 列句 @18sp 仍不折行。
+ *
+ * @param baseSize 用户字号档位（D-112：22/25/29/33，默认 25）——长篇降档按相对差值
+ *                 （-6/-4）缩放，保证大字号下仍保持「长篇小一档」的层级差。
+ */
+fun poemFontSize(
+    screenWidthDp: Float,
+    maxLineLen: Int,
+    lineCount: Int,
+    longForm: Boolean = false,
+    baseSize: Int = 25,
+): Int {
+    var size = baseSize
+    if (longForm && lineCount > 28) size = baseSize - 6 else if (longForm && lineCount > 18) size = baseSize - 4
     val fit = ((screenWidthDp - 48f) / (maxLineLen + 1.5f)).toInt()
     if (fit > 0) size = size.coerceAtMost(fit)
     return size.coerceAtLeast(18)
@@ -105,6 +130,7 @@ fun PoemBody(
     paragraphs: List<String>,
     category: String,
     highlight: String = "",
+    baseSize: Int = 25,
     modifier: Modifier = Modifier,
 ) {
     if (category in PROSE_CATEGORIES) {
@@ -114,7 +140,10 @@ fun PoemBody(
             paragraphs.forEach { para ->
                 Text(
                     text = highlightText(INDENT + para, highlight),
-                    style = PoemTextStyle.copy(lineHeight = 43.sp),
+                    style = PoemTextStyle.copy(
+                        fontSize = baseSize.sp,
+                        lineHeight = (baseSize * 1.72).sp,
+                    ),
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -123,12 +152,14 @@ fun PoemBody(
         return
     }
     BoxWithConstraints(modifier = modifier) {
-        val linesList = paragraphs.map { paragraphToLines(it) }
+        // D-112：大字号（>25）时按屏宽收窄每行字数（句读组大小），否则 fit 会把字号压回 25
+        val budget = lineBudgetFor(maxWidth.value, baseSize)
+        val linesList = paragraphs.map { paragraphToLines(it, maxSentence = budget) }
         val lineCount = linesList.sumOf { it.size }
         val maxColumns = linesList.flatten().maxOfOrNull { it.length } ?: 10
         // 长篇判定：总长超 P1-5 的 160 且平均每段 >3 行（歌行/长序），组诗/词仍走统一 fit
         val longForm = paragraphs.sumOf { it.length } > 160 && lineCount > 3 * paragraphs.size
-        val size = poemFontSize(maxWidth.value, maxColumns, lineCount, longForm)
+        val size = poemFontSize(maxWidth.value, maxColumns, lineCount, longForm, baseSize)
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
