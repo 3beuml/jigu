@@ -37,7 +37,7 @@ T2S = OpenCC("t2s")
 REPO = Path(__file__).resolve().parents[2]
 
 SCHEMA_VERSION = 10  # +1: anthology 列（D-079 权威选本标记，供名篇池）
-DATA_VERSION = 49  # +1: 撤出今人辞解注释（D-105：1,640 条 note 全部移除，仅留公版评点 735 条）
+DATA_VERSION = 50  # +1: 诗话引诗→原诗评点（D-110：公版诗话关联，零版权风险增量）
 #                    （曲题锚+乐章作者继承）、近三百年词评点转 notes、敦煌曲子词尾标剥除
 
 SCHEMA = """
@@ -1980,6 +1980,181 @@ def fill_annotations(conn):
     print(f"    [赏析] annotations {total} 条（公版评点 {comments} / 丢弃非公版 {dropped}）")
 
 
+# D-110 诗话引诗匹配用的正则（中文弯引号 + ASCII 直引号）
+_QUOTE_CN = re.compile(r"“([^”]{4,})”")
+_QUOTE_ASCII = re.compile(r'"([^"]{4,})"')
+_CJK_KEEP = re.compile(r"[^\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002ebef]")
+
+
+def _cjk_only(text: str) -> str:
+    """只留 CJK 汉字（去掉标点/空白/符号）——诗话引文与正文的匹配口径。"""
+    return _CJK_KEEP.sub("", text or "")
+
+
+def _shihua_excerpt(text: str, start: int, end: int, max_len: int = 200) -> str:
+    """从诗话正文取围绕引文 [start,end) 的评语片段。
+
+    **边界必须避开引号内部**（D-110 踩坑）：引文常含「。」（如
+    `"泪眼问花花不语，乱红飞过秋千去。"`），若直接按句末切会把引号劈成半截
+    （实测 423 条摘录引号不配对）。故：
+      1. **只在引号之外的句末切**（先记录所有引号区间，跳过它们）；
+      2. 先取「包含引文的最小完整句块」，再向相邻句块扩展，直到接近 max_len；
+      3. 宁可不加相邻句，也不在引号内截断——所以引号永远配对。
+    """
+    spans: list[tuple[int, int]] = []
+    for rx in (_QUOTE_CN, _QUOTE_ASCII):
+        spans.extend((m.start(), m.end()) for m in rx.finditer(text))
+    spans.sort()
+
+    def _inside(pos: int) -> bool:
+        return any(a <= pos < b for a, b in spans)
+
+    # 切点 = 引号外句末之后 + **引号边界本身**（引号后/引号前都是安全切点：
+    # 随园诗话整段常全是引号（句末都在引号内），只认「引号外句末」会退化成整条 1259 字）。
+    cuts = {0, len(text)}
+    for i, ch in enumerate(text):
+        if ch in "。！？" and not _inside(i):
+            cuts.add(i + 1)
+    for a, b in spans:
+        cuts.add(a)
+        cuts.add(b)
+    cuts = sorted(cuts)
+
+    # 找包含引文起始位置的最小句块
+    ci = None
+    for k in range(len(cuts) - 1):
+        if cuts[k] <= start < cuts[k + 1]:
+            ci = k
+            break
+    if ci is None:
+        return text[start:end].strip()
+
+    lo, hi = ci, ci + 1
+    # 向相邻句块扩展（超 max_len 就停）；最多各扩 2 块，避免整条诗话铺开
+    for _ in range(2):
+        if lo > 0 and len(text[cuts[lo - 1]:cuts[hi]].strip()) <= max_len:
+            lo -= 1
+        else:
+            break
+    for _ in range(2):
+        if hi < len(cuts) - 1 and len(text[cuts[lo]:cuts[hi + 1]].strip()) <= max_len:
+            hi += 1
+        else:
+            break
+    return text[cuts[lo]:cuts[hi]].strip()
+
+
+def fill_shihua_annotations(conn, max_per_poem: int = 6):
+    """D-110：诗话引诗 → 原诗评点（D-054「公版评点」的零风险增量）。
+
+    **为什么**：D-105 撤出今人辞解后 annotations 只剩 735 条、覆盖 391 首，
+    而 632 首名篇 0 评点；另一头库里有 **2,873 条公版诗话**（随园诗话/唐诗纪事/
+    人间词话/沧浪诗话/诗品/二十四诗品，作者均清人及以前）。诗话里 2,598 条含
+    「“引诗”」（人间词话用 ASCII 直引号），把 **引诗 + 围绕它的评语** 挂回原诗，
+    就能把评点覆盖面扩大、且**全公版零版权风险**。
+
+    保守规则（宁缺毋滥）：
+      1. 引文 **≥8 个汉字**（太短易误配）；
+      2. 去标点归一后，在**非诗话**诗正文中 **唯一包含** 才算命中（多首命中=歧义→跳过）；
+      3. 引文跨行/跨段仍可（整篇拼接匹配）；
+      4. 按（诗话条目, 原诗）去重，每首最多 [max_per_poem] 条；
+      5. 先剥 `【注释】` 块（维基文库附的引诗注释，避免重复引文）。
+    写库：annotations(kind='comment', source=书名, author=诗话作者, body=评语片段)。
+    """
+    sh_rows = conn.execute(
+        "SELECT p.id, p.title, IFNULL(p.section,''), IFNULL(a.name,''), p.paragraphs "
+        "FROM poems p LEFT JOIN authors a ON a.id = p.author_id "
+        "WHERE p.category = 'shihua' ORDER BY p.id"
+    ).fetchall()
+
+    quotes = []   # (sid, book, author, text, start, end, raw, norm)
+    anchors: set[str] = set()
+    for sid, title, sec, author, pj in sh_rows:
+        text = "".join(json.loads(pj))
+        cut = text.find("【注释】")
+        if cut >= 0:
+            text = text[:cut]
+        book = (sec or "").split("·")[0].strip() or "诗话"
+        for rx in (_QUOTE_CN, _QUOTE_ASCII):
+            for m in rx.finditer(text):
+                raw = m.group(1)
+                n = _cjk_only(raw)
+                if len(n) < 8:
+                    continue
+                quotes.append((sid, book, author, text, m.start(), m.end(), raw, n))
+                anchors.add(n[:8])
+                anchors.add(n[-8:])
+
+    if not quotes:
+        print("    [诗话评点] 无可用引文")
+        return
+
+    # ① 扫非诗话诗，只记「引文锚（首/尾 8 字）」命中的诗（内存友好：不存全量正文）
+    anchor_hits: dict[str, set[int]] = {}
+    for pid, pj in conn.execute("SELECT id, paragraphs FROM poems WHERE category != 'shihua'"):
+        t = _cjk_only("".join(json.loads(pj)))
+        if len(t) < 8:
+            continue
+        for i in range(0, len(t) - 7, 2):
+            g = t[i:i + 8]
+            if g in anchors:
+                anchor_hits.setdefault(g, set()).add(pid)
+
+    # ② 校验：引文归一化后整段包含于候选诗正文
+    text_cache: dict[int, str] = {}
+
+    def _pid_text(pid: int) -> str:
+        t = text_cache.get(pid)
+        if t is None:
+            row = conn.execute("SELECT paragraphs FROM poems WHERE id = ?", (pid,)).fetchone()
+            t = _cjk_only("".join(json.loads(row[0]))) if row else ""
+            text_cache[pid] = t
+        return t
+
+    pairs: dict[tuple[int, int], tuple] = {}
+    for sid, book, author, text, start, end, raw, n in quotes:
+        cand = anchor_hits.get(n[:8], set())
+        if len(n) >= 12:
+            cand = cand & anchor_hits.get(n[-8:], set())
+        if not cand:
+            continue
+        found = [p for p in cand if n in _pid_text(p)]
+        if len(found) != 1:
+            continue
+        pid = found[0]
+        key = (sid, pid)
+        cur = pairs.get(key)
+        if cur is None or len(n) > cur[0]:
+            pairs[key] = (len(n), book, author, text, start, end, raw, n)
+
+    # ③ 按原诗分组、限条数、写库（seq 接在已有评点之后）
+    by_poem: dict[int, list] = {}
+    for (sid, pid), v in pairs.items():
+        by_poem.setdefault(pid, []).append(v)
+
+    added = 0
+    for pid, items in by_poem.items():
+        items.sort(key=lambda v: -v[0])          # 长引文优先（信息量更大）
+        row = conn.execute(
+            "SELECT IFNULL(MAX(seq), -1) FROM annotations WHERE poem_id = ?", (pid,)
+        ).fetchone()
+        seq = (row[0] if row and row[0] is not None else -1) + 1
+        for v in items[:max_per_poem]:
+            _, book, author, text, start, end, raw, n = v
+            body = _shihua_excerpt(text, start, end)
+            if not body:
+                continue
+            conn.execute(
+                "INSERT INTO annotations(poem_id,kind,source,author,body,seq) VALUES(?,?,?,?,?,?)",
+                (pid, "comment", book, author, body, seq),
+            )
+            seq += 1
+            added += 1
+    conn.commit()
+    print(f"    [诗话评点] 引文 {len(quotes)} 条 → 命中 {len(pairs)} 对 / "
+          f"写入 {added} 条，覆盖 {len(by_poem)} 首")
+
+
 def fill_anthology(conn):
     """回填权威选本标记（D-079）。
 
@@ -2476,6 +2651,8 @@ def build(db_path: Path, dataset: Path, label: str, full: bool, fts: bool = True
     fill_anthology(db.conn)   # D-079 名篇标记（必须早于 annotate？不依赖，放此即可）
     annotate(db.conn)
     fill_annotations(db.conn)
+    # D-110：诗话引诗 → 原诗评点（必须在 fill_annotations 之后，它先清空表）
+    fill_shihua_annotations(db.conn)
     print(f"  [{label}] 意象打标 + 节气节日配诗完成（{time.time()-t0:.0f}s）："
           f"意象 {db.conn.execute('SELECT count(*) FROM imagery').fetchone()[0]} 类，"
           f"配诗键 {db.conn.execute('SELECT count(DISTINCT key) FROM calendar_map').fetchone()[0]} 个")

@@ -347,6 +347,63 @@ def test_annotations_whitelist():
     print("ok  annotations 白名单（只收公版评点，今人辞解丢弃）")
 
 
+def test_shihua_annotations():
+    """D-110：诗话引诗 → 原诗评点（内存库直跑，锁 4 条规则）。
+
+    锁：① 引文 ≥8 字且整段包含原诗正文 → 命中唯一；② 多首命中(歧义) → 跳过；
+    ③ 诗话自身不得成为匹配目标；④ 摘录引号必须配对（不能半截引号）。
+    """
+    import json
+    import sqlite3
+    from build import fill_shihua_annotations, _shihua_excerpt
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE poems(id INTEGER PRIMARY KEY, category TEXT, title TEXT, "
+                 "section TEXT, author_id INTEGER, paragraphs TEXT)")
+    conn.execute("CREATE TABLE authors(id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute(
+        "CREATE TABLE annotations(id INTEGER PRIMARY KEY, poem_id INTEGER, kind TEXT, "
+        "source TEXT, author TEXT, body TEXT, seq INTEGER)")
+    conn.execute("INSERT INTO authors VALUES (1, '柳永')")
+    conn.execute("INSERT INTO authors VALUES (2, '王国维')")
+    conn.execute("INSERT INTO authors VALUES (3, '袁枚')")
+    # 原诗（唯一）
+    conn.execute(
+        "INSERT INTO poems VALUES (10, 'ci', '蝶恋花', '', 1, ?)",
+        (json.dumps(["伫倚危楼风细细。望极春愁，黯黯生天际。",
+                     "衣带渐宽终不悔。为伊消得人憔悴。"], ensure_ascii=False),))
+    # 歧义：两首同文 → 不应命中
+    for pid in (20, 21):
+        conn.execute(
+            "INSERT INTO poems VALUES (?, 'tang_poem', '同名', '', 1, ?)",
+            (pid, json.dumps(["春眠不觉晓，处处闻啼鸟。"], ensure_ascii=False),))
+    # 诗话：含 ASCII 引号（人间词话体）与中文引号（随园体）；且第一条同时引同一句两次
+    conn.execute(
+        "INSERT INTO poems VALUES (30, 'shihua', '人间词话·一', '人间词话', 2, ?)",
+        (json.dumps(["古今之成大事业者，必经过三种之境界:\"衣带渐宽终不悔。为伊消得人憔悴。\"此第二境也。"
+                     "又引\"春眠不觉晓，处处闻啼鸟。\"此歧义句。"], ensure_ascii=False),))
+    conn.execute(
+        "INSERT INTO poems VALUES (31, 'shihua', '随园诗话·一', '随园诗话', 3, ?)",
+        (json.dumps(["其诗云：“衣带渐宽终不悔。为伊消得人憔悴。”此句妙绝。"], ensure_ascii=False),))
+
+    fill_shihua_annotations(conn)
+    got = conn.execute("SELECT poem_id, kind, source, author, body FROM annotations").fetchall()
+    # 只应命中「蝶恋花」(10)——歧义句(20/21) 与诗话自身(30/31) 都不该成为目标
+    assert all(g[0] == 10 for g in got), f"应只命中原诗 10，实际 {got}"
+    assert len(got) == 2, f"两本诗话都引了同句 → 2 条，实际 {len(got)}"
+    assert {g[1] for g in got} == {"comment"}
+    assert {g[2] for g in got} == {"人间词话", "随园诗话"}, f"source 应是诗话书名，实际 {got}"
+    assert {g[3] for g in got} == {"王国维", "袁枚"}, f"author 应是诗话作者，实际 {got}"
+    for _, _, _, _, body in got:
+        assert body.count("“") == body.count("”"), f"摘录引号应配对：{body!r}"
+        assert body.count('"') % 2 == 0, f"摘录 ASCII 引号应配对：{body!r}"
+    # 摘录不能是整条长文
+    for _, _, _, _, body in got:
+        assert len(body) <= 260, f"摘录不应整段铺开，实际 {len(body)} 字"
+    conn.close()
+    print("ok  诗话引诗→原诗评点（唯一命中/歧义跳过/引号配对）")
+
+
 if __name__ == "__main__":
     test_era_map()
     test_simplify()
@@ -366,4 +423,5 @@ if __name__ == "__main__":
     test_clean_brief()
     test_classify_genre()
     test_annotations_whitelist()
+    test_shihua_annotations()
     print("全部通过")
